@@ -47,6 +47,7 @@ public sealed class ProviderModelProbe
 
         try
         {
+            apiKey = ProviderApiKey.Normalize(apiKey);
             using var request = new HttpRequestMessage(HttpMethod.Get, url);
             if (!string.IsNullOrWhiteSpace(apiKey))
             {
@@ -62,7 +63,7 @@ public sealed class ProviderModelProbe
             if (!response.IsSuccessStatusCode)
             {
                 return ModelProbeResult.Fail(
-                    $"端点返回 {(int)response.StatusCode}：{Truncate(body)}");
+                    $"端点返回 {(int)response.StatusCode}：{Truncate(ProviderApiKey.Redact(body, apiKey))}");
             }
 
             var models = ParseModelIds(body);
@@ -74,9 +75,9 @@ public sealed class ProviderModelProbe
         {
             return ModelProbeResult.Fail("请求超时，端点没有响应。");
         }
-        catch (Exception exception) when (exception is HttpRequestException or JsonException or InvalidOperationException)
+        catch (Exception exception) when (exception is HttpRequestException or JsonException or InvalidOperationException or FormatException)
         {
-            return ModelProbeResult.Fail($"连接失败：{exception.Message}");
+            return ModelProbeResult.Fail($"连接失败：{ProviderApiKey.Redact(exception.Message, apiKey)}");
         }
     }
 

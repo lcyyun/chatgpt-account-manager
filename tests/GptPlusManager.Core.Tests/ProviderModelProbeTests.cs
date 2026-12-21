@@ -49,6 +49,15 @@ public sealed class ProviderModelProbeTests
     }
 
     [Fact]
+    public async Task NormalizesHeaderAndMasksEchoedKey()
+    {
+        var handler = new StubHandler("refused fixture-secret", HttpStatusCode.Unauthorized);
+        var result = await Probe("", handler: handler).ListModelsAsync("https://example.test", " Bearer fixture-secret \n");
+        Assert.Equal("Bearer fixture-secret", handler.LastAuth);
+        Assert.DoesNotContain("fixture-secret", result.Error);
+    }
+
+    [Fact]
     public async Task TrimsTrailingSlashOnBaseUrl()
     {
         var handler = new StubHandler("""{"data":[{"id":"a"}]}""");

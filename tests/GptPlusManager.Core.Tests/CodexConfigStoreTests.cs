@@ -445,6 +445,44 @@ public sealed class CodexConfigStoreTests
     }
 
     [Fact]
+    public async Task PlainToken_PreviewsAreMasked_AndCommandReapplyRemovesSecretAfterOfficialMode()
+    {
+        using var profile = new TemporaryDirectory();
+        var path = await SeedAsync(profile);
+        using var store = new CodexConfigStore(profile.Path);
+        var catalog = MakeCatalog(profile);
+        var plain = MakeProvider(ProviderAuthMode.PlainToken);
+        await store.ApplyThirdPartyAsync(plain, catalog, "fixture-old-secret");
+        var preview = await store.PreviewThirdPartyAsync(plain, catalog, "fixture-new-secret");
+        Assert.DoesNotContain("fixture-new-secret", preview);
+        Assert.DoesNotContain("fixture-old-secret", await store.PreviewOfficialAsync());
+        Assert.Contains("fixture-old-secret", await File.ReadAllTextAsync(path));
+        await store.ApplyOfficialAsync();
+        await store.ApplyThirdPartyAsync(MakeProvider(), catalog, null);
+        var text = await File.ReadAllTextAsync(path);
+        Assert.DoesNotContain("fixture-old-secret", text);
+        Assert.DoesNotContain("experimental_bearer_token", text);
+        Assert.Equal(1, CountOccurrences(text, "[model_providers.acme]"));
+        Assert.Contains("--provider-token", text);
+    }
+
+    [Fact]
+    public async Task RepairTokenCommand_IgnoresOtherProvidersCommands()
+    {
+        using var profile = new TemporaryDirectory();
+        const string other = "auth = { command = 'other.exe', args = ['--unrelated'] }";
+        var path = await SeedAsync(profile, "model_provider = 'acme'\nmodel_catalog_json = 'c.json'\n" +
+            "[model_providers.custom]\n" + other + "\n[model_providers.acme]\n" +
+            "auth = { command = 'stale.exe', args = ['--provider-token', 'acme'] }\n");
+        using var store = new CodexConfigStore(profile.Path, "current.exe");
+        await store.RepairTokenCommandPathAsync();
+        var text = await File.ReadAllTextAsync(path);
+        Assert.Contains(other, text);
+        Assert.Contains("current.exe", text);
+        Assert.DoesNotContain("stale.exe", text);
+    }
+
+    [Fact]
     public async Task ApplyThirdParty_CommandMode_EmitsNoPlaintextSecret()
     {
         using var profile = new TemporaryDirectory();

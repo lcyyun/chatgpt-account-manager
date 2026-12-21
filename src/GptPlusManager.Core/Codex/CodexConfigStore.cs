@@ -193,7 +193,7 @@ public sealed class CodexConfigStore : IDisposable
         }
     }
 
-    /// <summary>回到官方模式：移除本应用管理的键与 provider 块，其余内容原样保留。</summary>
+    /// <summary>回到官方模式，恢复顶层配置，保留历史会话需要的供应商表。</summary>
     public async Task<string?> ApplyOfficialAsync(CancellationToken cancellationToken = default)
     {
         await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
@@ -224,7 +224,7 @@ public sealed class CodexConfigStore : IDisposable
         try
         {
             var original = await ReadRawAsync(cancellationToken).ConfigureAwait(false);
-            return BuildThirdPartyConfig(original, provider, catalogPath, apiToken, TokenCommandPath()).Text;
+            return MaskPreview(BuildThirdPartyConfig(original, provider, catalogPath, "[已隐藏]", TokenCommandPath()).Text);
         }
         finally
         {
@@ -238,13 +238,18 @@ public sealed class CodexConfigStore : IDisposable
         await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
-            return BuildOfficialConfig(await ReadRawAsync(cancellationToken).ConfigureAwait(false)).Text;
+            return MaskPreview(BuildOfficialConfig(await ReadRawAsync(cancellationToken).ConfigureAwait(false)).Text);
         }
         finally
         {
             _gate.Release();
         }
     }
+
+    // 切回官方也会保留历史供应商表，预览不能把其中的明文密钥带出来。
+    private static string MaskPreview(string text) =>
+        System.Text.RegularExpressions.Regex.Replace(text,
+            @"(?im)^([ \t]*experimental_bearer_token[ \t]*=)[^\r\n]*", "$1 \"[已隐藏]\"");
 
     /// <summary>从备份还原。</summary>
     public async Task RestoreAsync(string backupPath, CancellationToken cancellationToken = default)
@@ -280,7 +285,8 @@ public sealed class CodexConfigStore : IDisposable
             var original = await ReadRawAsync(cancellationToken).ConfigureAwait(false);
             var lines = SplitLines(original.Text);
 
-            var stored = ExtractTokenCommand(lines);
+            var snapshot = Parse(original.Text, TokenCommandPath());
+            var stored = snapshot.StoredTokenCommandPath;
             if (string.IsNullOrWhiteSpace(stored)) return null; // 非命令式，无需处理
 
             var expected = TokenCommandPath();
@@ -297,9 +303,11 @@ public sealed class CodexConfigStore : IDisposable
 
             var patched = new List<string>(lines.Count);
             var replaced = false;
-            foreach (var line in lines)
+            var commandLine = FindTokenCommandLine(lines, snapshot.ModelProvider);
+            for (var i = 0; i < lines.Count; i++)
             {
-                if (!replaced && TryMatchKey(line, "auth") && line.Contains("command ="))
+                var line = lines[i];
+                if (i == commandLine)
                 {
                     var quoteIndex = line.IndexOf("command =", StringComparison.Ordinal) + "command =".Length;
                     var rest = line[quoteIndex..];
@@ -390,7 +398,8 @@ public sealed class CodexConfigStore : IDisposable
         {
             // 明文模式：保留官方账号上下文，但密钥落在配置文件里。
             managed.Add("requires_openai_auth = true");
-            managed.Add($"experimental_bearer_token = {TomlString(apiToken ?? string.Empty)}");
+            if (string.IsNullOrWhiteSpace(apiToken)) throw new InvalidOperationException("明文模式需要有效的 API Key。");
+            managed.Add($"experimental_bearer_token = {TomlString(apiToken)}");
         }
         else
         {
@@ -417,7 +426,7 @@ public sealed class CodexConfigStore : IDisposable
         var hasHeadRecord = FindRecordedHeadPayload(lines) is not null;
         var hasProviderTable = HasManagedProviderTable(lines, out _);
 
-        if (!hasHeadRecord && !hasProviderTable)
+        if (!hasHeadRecord && (!hasProviderTable || !lines.Take(IndexOfFirstTable(lines)).Any(l => TryMatchKey(l, "model_catalog_json"))))
         {
             // 从未改过：彻底空操作，否则会把用户自己写的顶层 model 一起删掉。
             return original;
@@ -434,6 +443,17 @@ public sealed class CodexConfigStore : IDisposable
         // "Model provider not found"（实测桌面版如此）。表的保留没有副作用——
         // 它们只在被引用时才生效，而切回官方后顶层 model_provider 已不存在。
         var body = RemoveMarkerLines(lines);
+        // 命令模式有 --provider-token 可供再次识别，切回官方后不需要保留这行注释。
+        // 明文模式没有命令签名，必须保留其标记才能在之后安全替换原表。
+        for (var i = body.Count - 2; i >= 0; i--)
+        {
+            if (!body[i].TrimStart().StartsWith(ProviderMarker, StringComparison.Ordinal)) continue;
+            if (!TryParseTableHeader(body[i + 1].Trim(), out var name) ||
+                !IsManagedProviderTable(body, i + 1, name)) continue;
+            var end = SkipTable(body, i + 1);
+            if (body.GetRange(i + 2, end - i - 2).Any(l => TryMatchKey(l, "auth") && l.Contains(TokenCommandSignature)))
+                body.RemoveAt(i);
+        }
 
         if (recordedHead is not null)
         {
@@ -668,8 +688,14 @@ public sealed class CodexConfigStore : IDisposable
     {
         var index = headerIndex + 1;
         while (index < lines.Count && !IsTableHeader(lines[index])) index++;
-        return index;
+        return TableStart(lines, index);
     }
+
+    // 表头上方的托管标记属于该表。切换供应商或恢复顶层配置时不能把它一起移走，
+    // 否则明文模式缺少命令签名，下一次将无法识别并替换原表。
+    private static int TableStart(List<string> lines, int index) =>
+        index > 0 && index < lines.Count && lines[index - 1].TrimStart().StartsWith(ProviderMarker, StringComparison.Ordinal)
+            ? index - 1 : index;
 
     private static bool IsTableHeader(string line)
     {
@@ -727,7 +753,7 @@ public sealed class CodexConfigStore : IDisposable
     {
         for (var i = 0; i < lines.Count; i++)
         {
-            if (lines[i].TrimStart().StartsWith('[')) return i;
+            if (lines[i].TrimStart().StartsWith('[')) return TableStart(lines, i);
         }
         return lines.Count;
     }
@@ -984,7 +1010,7 @@ public sealed class CodexConfigStore : IDisposable
 
         // 命令式配方：从管理块里取出 command = '...' 以便检测它是否还有效。
         var tokenCommand = mode == CodexRoutingMode.ThirdParty
-            ? ExtractTokenCommand(lines)
+            ? ExtractTokenCommand(lines, provider)
             : null;
 
         return new CodexConfigSnapshot
@@ -1002,31 +1028,50 @@ public sealed class CodexConfigStore : IDisposable
         };
     }
 
-    /// <summary>从管理块的 auth 行里取出 command 的值。</summary>
-    private static string? ExtractTokenCommand(List<string> lines)
+    /// <summary>旧会话可能仍使用保留表里的命令。禁止向旧端点提供另一地址的密钥。</summary>
+    public async Task<string?> GetCommandBaseUrlAsync(string providerId, CancellationToken cancellationToken = default)
     {
-        foreach (var line in lines)
+        var lines = SplitLines((await ReadRawAsync(cancellationToken).ConfigureAwait(false)).Text);
+        var index = FindTokenCommandLine(lines, providerId);
+        if (index < 0) return null;
+        while (index > 0 && !IsTableHeader(lines[index])) index--;
+        var end = SkipTable(lines, index);
+        for (var i = index + 1; i < end; i++)
+            if (TryMatchKey(lines[i], "base_url")) return Unquote(ValueOf(lines[i])).TrimEnd('/');
+        return string.Empty;
+    }
+
+    private static int FindTokenCommandLine(List<string> lines, string? provider)
+    {
+        var inProvider = false;
+        for (var i = 0; i < lines.Count; i++)
         {
-            var index = line.IndexOf("auth = {", StringComparison.Ordinal);
-            if (index < 0) continue;
-            if (!TryMatchKey(line, "auth")) continue;
-
-            var commandIndex = line.IndexOf("command =", index, StringComparison.Ordinal);
-            if (commandIndex < 0) continue;
-
-            var rest = line[(commandIndex + "command =".Length)..].TrimStart();
-            if (rest.Length == 0) continue;
-
-            var quote = rest[0];
-            if (quote is not ('\'' or '"')) continue;
-
-            // 字面量字符串里的 '' 表示一个单引号；本应用的路径不含引号，简单取到下一个同类引号即可。
-            var end = rest.IndexOf(quote, 1);
-            if (end <= 0) continue;
-
-            return rest[1..end];
+            var line = lines[i];
+            if (IsTableHeader(line))
+                inProvider = TryParseTableHeader(line.Trim(), out var name)
+                    && string.Equals(name, $"model_providers.{provider}", StringComparison.OrdinalIgnoreCase);
+            else if (inProvider && TryMatchKey(line, "auth") && line.Contains(TokenCommandSignature, StringComparison.Ordinal))
+                return i;
         }
-        return null;
+        return -1;
+    }
+
+    private static string? ExtractTokenCommand(List<string> lines, string? provider)
+    {
+        var index = FindTokenCommandLine(lines, provider);
+        if (index < 0) return null;
+        var line = lines[index];
+        var commandIndex = line.IndexOf("command =", StringComparison.Ordinal);
+        if (commandIndex < 0) return null;
+
+        var rest = line[(commandIndex + "command =".Length)..].TrimStart();
+        if (rest.Length == 0) return null;
+
+        var quote = rest[0];
+        if (quote is not ('\'' or '"')) return null;
+
+        var end = rest.IndexOf(quote, 1);
+        return end > 0 ? rest[1..end] : null;
     }
 
     private static string ValueOf(string line)

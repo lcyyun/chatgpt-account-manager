@@ -50,6 +50,15 @@ public sealed class ProviderConnectionTesterTests
     private static ProviderConnectionTester Tester(Recorder recorder) =>
         new(new HttpClient(recorder));
 
+    [Fact]
+    public async Task ErrorReport_DoesNotEchoKey()
+    {
+        var recorder = new Recorder((_, _) => Json("""{"error":{"message":"bad fixture-secret"}}""", HttpStatusCode.Unauthorized));
+        var report = await Tester(recorder).TestAsync("https://example.test", " bearer fixture-secret ", "model", false);
+        Assert.Equal("Bearer fixture-secret", Assert.Single(recorder.Calls).Auth);
+        Assert.All(report.Steps, step => Assert.DoesNotContain("fixture-secret", step.Detail));
+    }
+
     /// <summary>Classic 协议：工具发在顶层 <c>tools</c>，用标准 <c>function</c> 类型。</summary>
     [Fact]
     public async Task ClassicProtocol_SendsTopLevelFunctionTools()

@@ -45,6 +45,8 @@ public sealed class ProviderConnectionTester
         CancellationToken cancellationToken = default)
     {
         var steps = new List<ConnectionTestStep>();
+        try { apiKey = ProviderApiKey.Normalize(apiKey); }
+        catch (FormatException ex) { return new ConnectionTestReport(false, steps, ex.Message); }
         var origin = (baseUrl ?? string.Empty).TrimEnd('/');
         if (string.IsNullOrWhiteSpace(origin))
         {
@@ -319,11 +321,11 @@ public sealed class ProviderConnectionTester
             ApplyHeaders(request, apiKey, usesResponsesLite);
             using var response = await _http.SendAsync(request, cancellationToken).ConfigureAwait(false);
             var body = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
-            return new Response((int)response.StatusCode, response.IsSuccessStatusCode, Flatten(body));
+            return new Response((int)response.StatusCode, response.IsSuccessStatusCode, Flatten(ProviderApiKey.Redact(body, apiKey)));
         }
         catch (Exception exception) when (exception is HttpRequestException or TaskCanceledException or InvalidOperationException)
         {
-            return new Response(0, false, exception.Message);
+            return new Response(0, false, ProviderApiKey.Redact(exception.Message, apiKey));
         }
     }
 
@@ -337,11 +339,11 @@ public sealed class ProviderConnectionTester
             request.Content = new StringContent(payload, Encoding.UTF8, "application/json");
             using var response = await _http.SendAsync(request, cancellationToken).ConfigureAwait(false);
             var body = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
-            return new Response((int)response.StatusCode, response.IsSuccessStatusCode, Flatten(body));
+            return new Response((int)response.StatusCode, response.IsSuccessStatusCode, Flatten(ProviderApiKey.Redact(body, apiKey)));
         }
         catch (Exception exception) when (exception is HttpRequestException or TaskCanceledException or InvalidOperationException)
         {
-            return new Response(0, false, exception.Message);
+            return new Response(0, false, ProviderApiKey.Redact(exception.Message, apiKey));
         }
     }
 

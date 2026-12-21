@@ -155,12 +155,11 @@
                                 <PasswordBox x:Name="ApiKeyBox" MinHeight="36" Padding="10,7,40,7"
                                              Background="{DynamicResource InputBrush}"
                                              BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1"
-                                             Foreground="{DynamicResource TextBrush}"
-                                             PasswordChanged="ApiKey_PasswordChanged"/>
+                                             Foreground="{DynamicResource TextBrush}"/>
                                 <TextBox x:Name="ApiKeyPlainBox" MinHeight="36" Padding="10,7,40,7"
                                          Visibility="Collapsed"
                                          Style="{StaticResource ModernTextBox}"
-                                         TextChanged="ApiKeyPlain_TextChanged"/>
+                                         IsUndoEnabled="False"/>
                                 <Button x:Name="RevealKeyButton" HorizontalAlignment="Right" VerticalAlignment="Center"
                                         Width="30" Height="30" Margin="0,0,4,0"
                                         Style="{StaticResource IconButton}"
@@ -171,14 +170,19 @@
                                           Fill="{DynamicResource MutedBrush}" Stretch="Uniform" Width="15" Height="15"/>
                                 </Button>
                             </Grid>
-                            <TextBlock x:Name="KeyStatusText" Style="{StaticResource MutedText}" FontSize="11" Margin="0,5,0,0"/>
+                            <DockPanel Margin="0,6,0,0">
+                                <Button DockPanel.Dock="Right" Content="保存供应商和密钥" Style="{StaticResource ModernButton}"
+                                        ToolTip="仅保存当前供应商，不改写 config.toml，不重启 Codex" Click="SaveProvider_Click"/>
+                                <TextBlock x:Name="KeyStatusText" Style="{StaticResource MutedText}" FontSize="11"
+                                           VerticalAlignment="Center" TextWrapping="Wrap" Margin="0,0,10,0"/>
+                            </DockPanel>
 
                             <TextBlock Text="密钥注入方式" Style="{StaticResource MutedText}" FontSize="11" Margin="0,14,0,4"/>
                             <RadioButton x:Name="CommandAuthRadio" GroupName="Auth"
-                                         Content="命令式（推荐：config.toml 里不含明文密钥，密钥 DPAPI 加密存储）"
+                                         Content="命令式（推荐）· 本地加密，Codex 按需读取"
                                          Foreground="{DynamicResource TextBrush}" Checked="AuthMode_Checked"/>
                             <RadioButton x:Name="PlainTokenAuthRadio" GroupName="Auth" Margin="0,6,0,0"
-                                         Content="明文写入（保留官方账号上下文，但密钥以明文存于 config.toml）"
+                                         Content="明文写入 · config.toml 和后续备份可能包含密钥"
                                          Foreground="{DynamicResource TextBrush}" Checked="AuthMode_Checked"/>
 
                             <TextBlock Text="端点能力（按实测勾选，勾错会导致请求被端点拒绝）"

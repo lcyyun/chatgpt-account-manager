@@ -6,13 +6,14 @@ public interface IAccountAuthorizationSession : IDisposable
 {
     Uri AuthorizationUri { get; }
     Task<AuthResult> Completion { get; }
-    bool Reopen();
+    bool OpenPrivateWindow();
     void Cancel();
 }
 
 public interface IAccountManagerService : IDisposable
 {
     Task<IReadOnlyList<AccountSnapshot>> LoadAccountsAsync(CancellationToken cancellationToken = default);
+    Task<string?> GetCurrentCodexEmailAsync(CancellationToken cancellationToken = default);
     Task<AccountSnapshot> AddAccountAsync(AccountEditRequest request, CancellationToken cancellationToken = default);
     Task<AccountSnapshot> UpdateAccountAsync(Guid accountId, AccountEditRequest request, CancellationToken cancellationToken = default);
     Task DeleteAccountAsync(Guid accountId, CancellationToken cancellationToken = default);

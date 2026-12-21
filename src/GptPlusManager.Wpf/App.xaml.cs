@@ -23,6 +23,9 @@ public partial class App : Application
         _instanceMutex = new Mutex(true, "Local\\GptPlusManager.Wpf.SingleInstance", out var createdNew);
         if (!createdNew)
         {
+            // 第二个实例没有取得互斥锁，退出时不能调用 ReleaseMutex。
+            _instanceMutex.Dispose();
+            _instanceMutex = null;
             MessageBox.Show("GPTPlus 账号管理已经在运行。", "GPTPlus 账号管理", MessageBoxButton.OK, MessageBoxImage.Information);
             Shutdown();
             return;

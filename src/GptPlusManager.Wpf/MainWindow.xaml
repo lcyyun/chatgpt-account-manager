@@ -149,10 +149,10 @@
                         Padding="24" Visibility="{Binding IsAuthorizing, Converter={StaticResource BoolToVisibility}}">
                     <StackPanel VerticalAlignment="Center">
                         <ProgressBar IsIndeterminate="True" Height="5" Style="{StaticResource ModernProgressBar}"/>
-                        <TextBlock Text="{Binding AuthorizationStatus}" FontSize="17" FontWeight="SemiBold" HorizontalAlignment="Center" Margin="0,18,0,5"/>
-                        <TextBlock Text="关闭浏览器后可重新打开；关闭此面板会立即取消授权。" Style="{StaticResource MutedText}" HorizontalAlignment="Center"/>
+                        <TextBlock Text="{Binding AuthorizationStatus}" FontSize="17" FontWeight="SemiBold" TextWrapping="Wrap" TextAlignment="Center" Margin="0,18,0,5"/>
+                        <TextBlock Text="如果仍显示上一个账号，请关闭该浏览器的所有隐私窗口后重新打开。" Style="{StaticResource MutedText}" TextWrapping="Wrap" TextAlignment="Center"/>
                         <WrapPanel HorizontalAlignment="Center" Margin="0,18,0,0">
-                            <Button Content="重新打开" Command="{Binding ReopenAuthorizationCommand}" Style="{StaticResource PrimaryButton}" Margin="0,0,8,8"/>
+                            <Button Content="重新打开隐私窗口" Command="{Binding ReopenAuthorizationCommand}" Style="{StaticResource PrimaryButton}" Margin="0,0,8,8"/>
                             <Button Content="复制登录链接" Command="{Binding CopyAuthorizationUrlCommand}" Style="{StaticResource CardAction}"/>
                             <Button Content="复制邮箱" Command="{Binding CopyEmailCommand}" Style="{StaticResource CardAction}"/>
                             <Button Content="复制密码" Command="{Binding CopyPasswordCommand}" Style="{StaticResource CardAction}"/>
@@ -282,7 +282,12 @@
                     <ColumnDefinition Width="Auto"/>
                     <ColumnDefinition Width="Auto"/>
                 </Grid.ColumnDefinitions>
-                <TextBlock Text="{Binding StatusText}" Style="{StaticResource MutedText}" VerticalAlignment="Center"/>
+                <DockPanel>
+                    <Button DockPanel.Dock="Left" Content="重新加载" Command="{Binding InitializeCommand}"
+                            Visibility="{Binding AccountLoadFailed, Converter={StaticResource BoolToVisibility}}"
+                            Style="{StaticResource FlatFieldButton}" Margin="0,0,8,0"/>
+                    <TextBlock Text="{Binding StatusText}" Style="{StaticResource MutedText}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+                </DockPanel>
                 <Button Grid.Column="1" Command="{Binding OpenExportsFolderCommand}" Style="{StaticResource FlatFieldButton}"
                         VerticalAlignment="Center" Margin="12,0,14,0"
                         ToolTip="{Binding ExportsDirectory}"

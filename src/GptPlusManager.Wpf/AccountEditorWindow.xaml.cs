@@ -195,7 +195,7 @@ public partial class AccountEditorWindow : Window
         }
         // 只读可见框：打码时读 PasswordBox，显示时读明文框。隐藏框的值在切换瞬间
         // 已被搬运，任何时刻两框里至多一个是"当前值"，且它一定在可见框里。
-        request = new AccountEditRequest(EmailBox.Text.Trim(), PasswordInput.Trim(), SecretInput.Trim(),
+        request = new AccountEditRequest(EmailBox.Text.Trim(), PasswordInput, SecretInput.Trim(),
             _existingPurchasedAt, NoteBox.Text);
         return true;
     }

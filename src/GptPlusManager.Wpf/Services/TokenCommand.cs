@@ -23,7 +23,7 @@ internal static class TokenCommand
     {
         try
         {
-            var secrets = new ProviderSecrets();
+            using var secrets = new ProviderSecrets();
             var key = secrets.GetAsync(providerId).GetAwaiter().GetResult();
 
             if (string.IsNullOrWhiteSpace(key))
@@ -39,9 +39,9 @@ internal static class TokenCommand
             stdout.Flush();
             return 0;
         }
-        catch (Exception exception)
+        catch (Exception)
         {
-            WriteError(exception.Message);
+            WriteError("读取供应商密钥失败，请在管理器中检查密钥设置。");
             return 1;
         }
     }

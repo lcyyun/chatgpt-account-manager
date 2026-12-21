@@ -29,15 +29,14 @@ public sealed class ProviderSecrets : IDisposable
     {
         if (string.IsNullOrWhiteSpace(providerId)) throw new ArgumentException("供应商 ID 不能为空。", nameof(providerId));
         ArgumentNullException.ThrowIfNull(apiKey);
+        apiKey = ProviderApiKey.Normalize(apiKey);
+        if (apiKey.Length == 0) return; // 留空保留原值；显式删除使用 RemoveAsync。
 
         await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
             var record = await LoadCoreAsync(cancellationToken).ConfigureAwait(false);
-            // 允许保存空串（表示"清空"），但空串不加密。
-            record.Keys[providerId] = apiKey.Length == 0
-                ? string.Empty
-                : Convert.ToBase64String(WindowsDpapi.Protect(Encoding.UTF8.GetBytes(apiKey)));
+            record.Keys[providerId] = Convert.ToBase64String(WindowsDpapi.Protect(Encoding.UTF8.GetBytes(apiKey)));
             await AtomicJsonFile.WriteAsync(_filePath, record, cancellationToken).ConfigureAwait(false);
         }
         finally
@@ -62,7 +61,8 @@ public sealed class ProviderSecrets : IDisposable
             try
             {
                 var plain = WindowsDpapi.Unprotect(Convert.FromBase64String(encoded));
-                return Encoding.UTF8.GetString(plain);
+                var key = ProviderApiKey.Normalize(Encoding.UTF8.GetString(plain));
+                return key.Length == 0 ? null : key;
             }
             catch (Exception exception) when (exception is FormatException or System.ComponentModel.Win32Exception)
             {
@@ -103,7 +103,10 @@ public sealed class ProviderSecrets : IDisposable
     {
         var record = await AtomicJsonFile.ReadAsync<SecretRecord>(_filePath, cancellationToken)
             .ConfigureAwait(false) ?? new SecretRecord();
-        record.Keys ??= new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        // System.Text.Json 反序列化字典时不会保留初始化器中的比较器。
+        var keys = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var (id, value) in record.Keys ?? []) keys[id] = value;
+        record.Keys = keys;
         return record;
     }
 

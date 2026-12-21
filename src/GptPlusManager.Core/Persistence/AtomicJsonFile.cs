@@ -9,19 +9,22 @@ internal static class AtomicJsonFile
 
     public static async Task<T?> ReadAsync<T>(string path, CancellationToken cancellationToken)
     {
-        if (!File.Exists(path))
+        try
+        {
+            await using var stream = new FileStream(
+                path,
+                FileMode.Open,
+                FileAccess.Read,
+                FileShare.Read,
+                16 * 1024,
+                FileOptions.Asynchronous | FileOptions.SequentialScan);
+            return await JsonSerializer.DeserializeAsync<T>(stream, Options, cancellationToken).ConfigureAwait(false)
+                ?? throw new JsonException($"{Path.GetFileName(path)} 的内容不能为 null。");
+        }
+        catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException)
         {
             return default;
         }
-
-        await using var stream = new FileStream(
-            path,
-            FileMode.Open,
-            FileAccess.Read,
-            FileShare.Read,
-            16 * 1024,
-            FileOptions.Asynchronous | FileOptions.SequentialScan);
-        return await JsonSerializer.DeserializeAsync<T>(stream, Options, cancellationToken).ConfigureAwait(false);
     }
 
     public static async Task WriteAsync<T>(string path, T value, CancellationToken cancellationToken)

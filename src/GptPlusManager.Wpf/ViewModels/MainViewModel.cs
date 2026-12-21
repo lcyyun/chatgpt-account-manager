@@ -30,8 +30,8 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         AccountsView = CollectionViewSource.GetDefaultView(Accounts);
         AccountsView.Filter = FilterAccount;
         InitializeCommand = new AsyncRelayCommand(InitializeAsync, () => !IsBusy);
-        AddAccountCommand = new RelayCommand(AddAccount, () => !IsBusy);
-        ExportCommand = new RelayCommand(() => ExportWindow.ShowDialog(_service, _ui), () => !IsBusy);
+        AddAccountCommand = new RelayCommand(AddAccount, () => !IsBusy && !AccountLoadFailed);
+        ExportCommand = new RelayCommand(() => ExportWindow.ShowDialog(_service, _ui), () => !IsBusy && !AccountLoadFailed);
         PreviewProviderCommand = new AsyncRelayCommand(PreviewProviderAsync, () => !IsBusy);
         RestoreConfigCommand = new AsyncRelayCommand(RestoreConfigAsync, () => !IsBusy);
         ApplyProviderCommand = new AsyncRelayCommand(ApplyProviderAsync, () => !IsBusy);
@@ -53,6 +53,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     [ObservableProperty] private string _searchText = string.Empty;
     [ObservableProperty] private string _selectedPlanFilter = PlanFilterAll;
     [ObservableProperty] private bool _isBusy;
+    [ObservableProperty] private bool _accountLoadFailed;
     [ObservableProperty] private bool _isSavingOrder;
     [ObservableProperty] private bool _isKeepAliveEnabled = true;
     [ObservableProperty] private string _globalTotpCountdown = "30s";
@@ -83,13 +84,11 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     }
 
     /// <summary>
-    /// 工具栏「应用并重启 Codex」按钮的文案。按当前实际模式变化：
-    /// 在第三方模式下点它会切回官方，在官方模式下点它则应用第三方配置。
-    /// 文案写死成"应用并重启"时，用户看不出它也是切回官方的入口。
+    /// 工具栏按已选中的路由模式应用修改。切回官方由单选按钮执行。
     /// </summary>
     public string ApplyProviderLabel => _routingMode == CodexRoutingMode.Official
         ? "应用并重启 Codex"
-        : "切回官方并重启";
+        : "重新应用并重启";
 
     private CodexRoutingMode _routingMode = CodexRoutingMode.Official;
 
@@ -130,6 +129,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     partial void OnIsBusyChanged(bool value)
     {
         InitializeCommand.NotifyCanExecuteChanged();
+        AddAccountCommand.NotifyCanExecuteChanged();
         ExportCommand.NotifyCanExecuteChanged();
         PreviewProviderCommand.NotifyCanExecuteChanged();
         RestoreConfigCommand.NotifyCanExecuteChanged();
@@ -206,13 +206,8 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     {
         await RunGlobalAsync(async ct =>
         {
-            Accounts.Clear();
-            foreach (var snapshot in await _service.LoadAccountsAsync(ct)) Accounts.Add(CreateAccount(snapshot));
-            ApplyDefaultOrdering();
+            await ReloadFromServiceAsync(ct);
             IsKeepAliveEnabled = await _service.GetKeepAliveAsync(ct);
-            OnClockTick(this, EventArgs.Empty); NotifyCounts();
-            StatusText = $"{Accounts.Count} 个账号 · 数据已从现有目录加载";
-            QueryAllCommand.NotifyCanExecuteChanged();
         }, null);
 
         // 启动后静默检查一次更新：只在确有新版时提示，失败不打扰。
@@ -287,8 +282,21 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
 
     private async Task ReloadFromServiceAsync(CancellationToken cancellationToken)
     {
+        IReadOnlyList<AccountSnapshot> snapshots;
+        try
+        {
+            snapshots = await _service.LoadAccountsAsync(cancellationToken);
+        }
+        catch
+        {
+            AccountLoadFailed = true;
+            StatusText = "账号加载失败，已暂停写入";
+            throw;
+        }
+        AccountLoadFailed = false;
         Accounts.Clear();
-        foreach (var snapshot in await _service.LoadAccountsAsync(cancellationToken)) Accounts.Add(CreateAccount(snapshot));
+        foreach (var snapshot in snapshots) Accounts.Add(CreateAccount(snapshot));
+        StatusText = $"{Accounts.Count} 个账号 · 数据已从现有目录加载";
         ApplyDefaultOrdering();
         OnClockTick(this, EventArgs.Empty);
         NotifyCounts();
@@ -298,13 +306,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     private void AddAccount()
     {
         // 弹窗内分「手动添加 / 批量导入」两页；任一页提交后都重新载入列表。
-        if (AccountEditorWindow.ShowAddDialog(_service, _ui)) _ = ReloadAfterDialogAsync();
-    }
-
-    private async Task ReloadAfterDialogAsync()
-    {
-        try { await ReloadFromServiceAsync(CancellationToken.None); }
-        catch (Exception ex) { ShowToast(ex.Message, true); }
+        if (AccountEditorWindow.ShowAddDialog(_service, _ui)) _ = RunGlobalAsync(ReloadFromServiceAsync, null);
     }
 
     private async Task EditAccountAsync(AccountViewModel account)
@@ -326,7 +328,14 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         IsBusy = true;
         try
         {
-            var targets = Accounts.Where(x => !x.IsInvalid).ToArray(); var done = 0; var failed = 0;
+            var targets = Accounts.Where(x => x.IsAuthorized && !x.IsInvalid && !x.IsAuthorizing && !x.IsBusy).ToArray();
+            if (targets.Length == 0)
+            {
+                StatusText = "没有可查询的已授权账号";
+                ShowToast(StatusText, false);
+                return;
+            }
+            var done = 0; var failed = 0;
             foreach (var account in targets)
             {
                 if (!await account.QueryUsageFromBatchAsync()) failed++;
@@ -469,11 +478,11 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     {
         try
         {
-            var current = await _service.LoadAccountsAsync();
+            var email = await _service.GetCurrentCodexEmailAsync();
             foreach (var account in Accounts)
             {
-                var snapshot = current.FirstOrDefault(s => s.Id == account.Id);
-                if (snapshot is not null) account.RefreshFromSnapshot(snapshot);
+                account.IsCurrentCodex = !string.IsNullOrWhiteSpace(email)
+                    && string.Equals(account.Email, email, StringComparison.OrdinalIgnoreCase);
             }
             NotifyCounts();
         }

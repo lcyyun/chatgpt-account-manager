@@ -16,6 +16,7 @@ public partial class ProviderPage : UserControl
 {
     private readonly IProviderManagerService _service;
     private readonly List<ProviderDefinition> _providers = [];
+    private readonly Dictionary<ProviderDefinition, string> _savedIds = [];
     private string? _selectedId;
     private bool _loading;
 
@@ -76,8 +77,11 @@ public partial class ProviderPage : UserControl
         _loading = true;
         try
         {
+            var saved = await _service.LoadProvidersAsync();
             _providers.Clear();
-            _providers.AddRange(await _service.LoadProvidersAsync());
+            _providers.AddRange(saved);
+            _savedIds.Clear();
+            foreach (var item in saved) _savedIds.Add(item, item.Id);
 
             // 自愈：程序被移动或改名后，配置里记录的取 token 命令就会指向不存在的位置，
             // Codex 只会报"取不到密钥"这类无指向性的错。这里静默修回当前路径，
@@ -134,7 +138,11 @@ public partial class ProviderPage : UserControl
 
             var activeId = await _service.GetActiveProviderIdAsync();
             RefreshProviderList(activeId);
-            UpdateKeySummary(activeId);
+            await UpdateKeySummaryAsync(activeId);
+        }
+        catch (Exception ex)
+        {
+            StatusText.Text = "载入供应商失败：" + ex.Message;
         }
         finally
         {
@@ -142,7 +150,7 @@ public partial class ProviderPage : UserControl
         }
     }
 
-    private async void UpdateKeySummary(string? activeId)
+    private async Task UpdateKeySummaryAsync(string? activeId)
     {
         if (string.IsNullOrWhiteSpace(activeId))
         {
@@ -364,7 +372,6 @@ public partial class ProviderPage : UserControl
         var provider = Selected;
         if (provider is null) return;
 
-        _loading = true;
         _syncing = true;
         try
         {
@@ -380,18 +387,25 @@ public partial class ProviderPage : UserControl
             UpdateCapabilityHint();
             RenderModels(provider);
 
-            // 永远不把已保存的密钥填回输入框：读不出来时就显示"已保存"，
-            // 让用户知道留空 = 不改动。
-            var hasKey = await _service.HasApiKeyAsync(provider.Id);
+            // 切换时立即清空上一个供应商的输入，不能等异步读取结束后再清空。
             ApiKeyBox.Clear();
             ApiKeyPlainBox.Text = string.Empty;
             SetKeyRevealed(false);
-            KeyStatusText.Text = hasKey ? "已保存密钥（留空表示不修改）" : "尚未设置密钥";
+            KeyStatusText.Text = "尚未设置密钥";
         }
         finally
         {
             _syncing = false;
-            _loading = false;
+        }
+        if (!_savedIds.TryGetValue(provider, out var savedId)) return;
+        try
+        {
+            var hasKey = await _service.HasApiKeyAsync(savedId);
+            if (Selected == provider && hasKey) KeyStatusText.Text = "已加密保存，留空保留原密钥";
+        }
+        catch (Exception)
+        {
+            if (Selected == provider) KeyStatusText.Text = "读取密钥失败，请检查密钥文件";
         }
     }
 
@@ -426,16 +440,23 @@ public partial class ProviderPage : UserControl
 
         var confirm = MessageBox.Show(
             $"确定删除供应商「{provider.DisplayName}」及其密钥吗？\n\n" +
-            "删除后 config.toml 里的引用不会自动清除——请先切回官方模式再删除。",
+            "将删除本地加密密钥。已有 config.toml 和备份中的明文不会自动清除。",
             "删除供应商", MessageBoxButton.OKCancel, MessageBoxImage.Warning);
         if (confirm != MessageBoxResult.OK) return;
 
-        _providers.Remove(provider);
-        await _service.SaveProvidersAsync(_providers, null);
-        _selectedId = null;
-        RefreshProviderList();
-        UpdateKeySummary(null);
-        StatusText.Text = "已删除。";
+        IsEnabled = false;
+        try
+        {
+            if (_savedIds.TryGetValue(provider, out var savedId)) await _service.DeleteProviderAsync(savedId);
+            _savedIds.Remove(provider);
+            _providers.Remove(provider);
+            _selectedId = null;
+            RefreshProviderList();
+            await UpdateKeySummaryAsync(await _service.GetActiveProviderIdAsync());
+            StatusText.Text = "已删除。";
+        }
+        catch (Exception ex) { StatusText.Text = "删除失败：" + ex.Message; }
+        finally { IsEnabled = true; }
     }
 
     // ---------- 详情编辑 ----------
@@ -471,13 +492,10 @@ public partial class ProviderPage : UserControl
         {
             // 用户可能刚改过 Base URL 还没保存，所以传入当前输入框的值。
             var baseUrl = BaseUrlBox.Text.Trim();
-            var key = CurrentKeyInput();
-            if (key.Length == 0)
-            {
-                key = await _service.GetApiKeyAsync(provider.Id) ?? string.Empty;
-            }
+            var key = await _service.ResolveApiKeyAsync(_savedIds.GetValueOrDefault(provider), baseUrl, CurrentKeyInput());
 
             var result = await _service.FetchModelsAsync(baseUrl, key);
+            if (Selected != provider || BaseUrlBox.Text.Trim() != baseUrl) return;
             if (!result.Success)
             {
                 StatusText.Text = "获取失败：" + result.Error;
@@ -604,10 +622,9 @@ public partial class ProviderPage : UserControl
         try
         {
             var baseUrl = BaseUrlBox.Text.Trim();
-            var key = CurrentKeyInput();
-            if (key.Length == 0) key = await _service.GetApiKeyAsync(provider.Id) ?? string.Empty;
+            var key = await _service.ResolveApiKeyAsync(_savedIds.GetValueOrDefault(provider), baseUrl, CurrentKeyInput());
 
-            if (key.Length == 0)
+            if (string.IsNullOrEmpty(key))
             {
                 StatusText.Text = "请先填写 API Key 再测试。";
                 return;
@@ -679,38 +696,12 @@ public partial class ProviderPage : UserControl
             : "切换后：" + string.Join("；", parts) + "。";
     }
 
-    /// <summary>
-    /// 切换密钥的显示 / 隐藏。
-    ///
-    /// <para>两个输入框始终保存着同一份文本：隐藏时 <see cref="PasswordBox"/> 显示圆点，
-    /// 显示时 <see cref="ApiKeyPlainBox"/> 显示明文。任一时刻只有一个是可见的，
-    /// 但两个都要保持同步，否则来回切换会丢内容。</para>
-    ///
-    /// <para><b>同步期间必须抑制回写</b>（<see cref="_syncingKey"/>）：两个控件互为镜像，
-    /// 一个的 Changed 事件会去改另一个，而那个又会反过来触发事件——不同步好的话，
-    /// 第二次切换就会把文本清空。</para>
-    /// </summary>
-    private bool _syncingKey;
-
     private void SetKeyRevealed(bool revealed)
     {
-        // 取值方向不能按"目标状态"来定，必须看**切换前**谁可见：
-        // 那时可见的那个才持有用户输入。（这个规则由 RevealToggle 承载并被测试固定，
-        // 因为搞反过一次，结果明文框拿到旧值后与掩码框的内容拼接，密钥变成两份重复。）
+        // 只在切换时搬运输入，隐藏后清空明文框，不保留可撤销的密钥历史。
         var value = RevealToggle.Resolve(_keyRevealed, ApiKeyBox.Password, ApiKeyPlainBox.Text);
-
-        _syncingKey = true;
-        try
-        {
-            // 两个控件都写入同一个值，来回切换才不会丢内容。
-            ApiKeyBox.Password = value;
-            ApiKeyPlainBox.Text = value;
-        }
-        finally
-        {
-            _syncingKey = false;
-        }
-
+        ApiKeyBox.Password = revealed ? string.Empty : value;
+        ApiKeyPlainBox.Text = revealed ? value : string.Empty;
         _keyRevealed = revealed;
         ApiKeyBox.Visibility = revealed ? Visibility.Collapsed : Visibility.Visible;
         ApiKeyPlainBox.Visibility = revealed ? Visibility.Visible : Visibility.Collapsed;
@@ -725,22 +716,6 @@ public partial class ProviderPage : UserControl
     }
 
     private void RevealKey_Click(object sender, RoutedEventArgs e) => SetKeyRevealed(!_keyRevealed);
-
-    private void ApiKey_PasswordChanged(object sender, RoutedEventArgs e)
-    {
-        if (_syncingKey || _keyRevealed) return;
-        _syncingKey = true;
-        try { ApiKeyPlainBox.Text = ApiKeyBox.Password; }
-        finally { _syncingKey = false; }
-    }
-
-    private void ApiKeyPlain_TextChanged(object sender, TextChangedEventArgs e)
-    {
-        if (_syncingKey || !_keyRevealed) return;
-        _syncingKey = true;
-        try { ApiKeyBox.Password = ApiKeyPlainBox.Text; }
-        finally { _syncingKey = false; }
-    }
 
     /// <summary>
     /// 点击「路由模式」单选按钮。
@@ -764,7 +739,7 @@ public partial class ProviderPage : UserControl
         {
             StatusText.Text = wantsThirdParty
                 ? "点右上「应用并重启 Codex」进入第三方模式。"
-                : "点右上「切回官方并重启」还原 config.toml。";
+                : "选择官方模式即可切回官方。";
             return;
         }
 
@@ -803,77 +778,36 @@ public partial class ProviderPage : UserControl
 
     // ---------- 公开动作（由宿主工具栏调用）----------
 
-    /// <summary>
-    /// 校验当前编辑并落盘：供应商定义 +（若填写了）API Key。
-    ///
-    /// <para>没有独立的「保存」按钮了——这里只被「应用并重启 Codex」在切换前调用。
-    /// 原来的两步（先点保存再点应用）是个坑：忘了点保存，应用读到的是磁盘上的
-    /// 旧定义，屏幕上的修改被静默忽略，用户完全看不出原因。</para>
-    /// </summary>
-    /// <returns>false 表示校验失败（原因已写进状态栏），调用方必须中止后续动作。</returns>
-    public async Task<bool> SaveBeforeApplyAsync()
+    private async void SaveProvider_Click(object sender, RoutedEventArgs e)
     {
-        var error = ValidateEdits();
-        if (error is not null)
+        if (_applying || _loading || Selected is not { } provider) return;
+        IsEnabled = false;
+        try
         {
-            StatusText.Text = error;
-            StatusChanged?.Invoke(this, error);
-            return false;
+            await SaveCurrentAsync(provider);
+            StatusText.Text = "已保存当前供应商和加密密钥。配置变更需应用并重启 Codex。";
         }
-
-        // 用当前选中项的 ID，而不是 _selectedId：用户可能刚改过 ID，
-        // 把旧 ID 当生效项会留下一个查不到的悬空引用。
-        var selected = Selected;
-        await _service.SaveProvidersAsync(_providers, selected?.Id);
-
-        if (selected is not null)
+        catch (Exception ex)
         {
-            var key = CurrentKeyInput();
-            if (key.Length > 0)
-            {
-                await _service.SetApiKeyAsync(selected.Id, key);
-                ApiKeyBox.Clear();
-                ApiKeyPlainBox.Text = string.Empty;
-                SetKeyRevealed(false);
-                KeyStatusText.Text = "已保存密钥（留空表示不修改）";
-            }
-
-            _selectedId = selected.Id;
-            UpdateKeySummary(selected.Id);
+            StatusText.Text = "保存失败：" + ex.Message;
         }
-
-        RefreshProviderList(_selectedId);
-        return true;
+        finally { IsEnabled = true; }
     }
 
-    /// <summary>把输入框同步进模型并做全部校验（不写盘）。返回错误文案，通过则返回 null。</summary>
-    private string? ValidateEdits()
+    private async Task SaveCurrentAsync(ProviderDefinition provider)
     {
         Detail_Changed(this, new RoutedEventArgs());
+        if (_providers.Any(p => p != provider && string.Equals(p.Id, provider.Id, StringComparison.OrdinalIgnoreCase)))
+            throw new InvalidOperationException("供应商 ID 重复，请更换 ID。");
 
-        foreach (var provider in _providers) provider.Normalize();
-        var duplicate = _providers
-            .GroupBy(p => p.Id, StringComparer.OrdinalIgnoreCase)
-            .FirstOrDefault(g => g.Count() > 1);
-        if (duplicate is not null)
-            return $"供应商 ID 重复：{duplicate.Key}。每个供应商的 ID 必须唯一。";
-
-        if (_providers.Any(p => string.IsNullOrWhiteSpace(p.Id)))
-            return "有供应商的 ID 为空，请填写。";
-
-        // 没有模型的供应商根本切不过去（ApplyThirdParty 会拒绝），
-        // 早点拦住比留一个看起来配好、实则不可用的条目强。
-        var modelLess = _providers.FirstOrDefault(p => p.Models.Count == 0);
-        if (modelLess is not null)
-            return $"供应商「{modelLess.DisplayName}」还没有模型，请在模型列表里至少填一行。";
-
-        var badUrl = _providers.FirstOrDefault(p =>
-            !Uri.TryCreate(p.BaseUrl, UriKind.Absolute, out var uri) ||
-            (uri.Scheme != Uri.UriSchemeHttp && uri.Scheme != Uri.UriSchemeHttps));
-        if (badUrl is not null)
-            return $"供应商「{badUrl.DisplayName}」的 Base URL 必须是完整的 http:// 或 https:// 地址。";
-
-        return null;
+        await _service.SaveProviderAsync(provider, _savedIds.GetValueOrDefault(provider), CurrentKeyInput());
+        _savedIds[provider] = provider.Id;
+        _selectedId = provider.Id;
+        ApiKeyBox.Clear();
+        ApiKeyPlainBox.Clear();
+        SetKeyRevealed(false);
+        KeyStatusText.Text = "已加密保存，留空保留原密钥";
+        await UpdateKeySummaryAsync(await _service.GetActiveProviderIdAsync());
     }
 
     private string CurrentKeyInput() => _keyRevealed ? ApiKeyPlainBox.Text : ApiKeyBox.Password;
@@ -927,11 +861,12 @@ public partial class ProviderPage : UserControl
     {
         // 单选按钮现在会直接触发切换，连点两次就会并发写 config.toml。
         // 工具栏按钮有 IsBusy 兜着，但这里也必须自己拦一道。
-        if (_applying) return;
+        if (_applying || _loading || !IsEnabled) return;
         _applying = true;
+        IsEnabled = false;
         try
         {
-            if (ThirdPartyRadio.IsChecked == true)
+            if (ThirdPartyRadio.IsChecked == true || _actualMode == CodexRoutingMode.Official)
             {
                 if (Selected is not { } provider)
                 {
@@ -939,10 +874,15 @@ public partial class ProviderPage : UserControl
                     return;
                 }
 
-                // 先校验+落盘当前编辑，再切换。没有独立的「保存」按钮了——
-                // 曾经的两步（先保存再应用）是个坑：忘了保存，应用读到磁盘上的
-                // 旧定义，屏幕上的修改被静默忽略。
-                if (!await SaveBeforeApplyAsync()) return;
+                Detail_Changed(this, new RoutedEventArgs());
+                if (provider.EnabledModels.Count == 0)
+                {
+                    StatusChanged?.Invoke(this, "请先添加并启用至少一个模型。");
+                    return;
+                }
+                var keyNote = provider.AuthMode == ProviderAuthMode.PlainToken
+                    ? "明文模式会将密钥写入 config.toml，后续备份也可能包含密钥。"
+                    : "命令式模式通过本地程序读取加密密钥。";
 
                 var searchNote = provider.SupportsWebSearch
                     ? "联网搜索：保留你的设置。"
@@ -951,10 +891,11 @@ public partial class ProviderPage : UserControl
                 var confirm = MessageBox.Show(
                     $"切换到第三方模式并重启 Codex？\n\n供应商：{provider.DisplayName}\n模型：{provider.Models.Count} 个\n\n" +
                     "官方模型在第三方模式下不显示也不可用。切换前会自动备份 config.toml，登录状态与插件不受影响。\n\n" +
-                    searchNote,
+                    keyNote + "\n" + searchNote,
                     "切换模式", MessageBoxButton.OKCancel, MessageBoxImage.Question);
                 if (confirm != MessageBoxResult.OK) return;
 
+                await SaveCurrentAsync(provider);
                 var result = await _service.ApplyThirdPartyAsync(provider.Id);
 
                 // 保存后再重启：Codex 是启动时读配置的，不重启不生效。
@@ -963,19 +904,15 @@ public partial class ProviderPage : UserControl
 
                 var message =
                     $"已切到第三方模式，Codex 已重启（{result.ModelCount} 个模型，{result.CatalogBytes / 1024} KB）。" +
-                    $"备份：{Path.GetFileName(result.BackupPath)}";
+                    (result.BackupPath is null ? "已创建 config.toml。" : $"备份：{Path.GetFileName(result.BackupPath)}");
                 if (!string.IsNullOrEmpty(result.Note)) message += "\n" + result.Note;
                 StatusChanged?.Invoke(this, message);
                 await LoadAsync();
             }
             else
             {
-                // 切回官方虽不用供应商定义，但屏幕上的编辑若还没落盘会被静默丢掉。
-                // 尽力保存（校验失败不阻塞切换——切回官方不需要这些数据）。
-                await SaveBeforeApplyAsync();
-
                 var confirm = MessageBox.Show(
-                    "切回官方模式并重启 Codex？\n\nconfig.toml 会还原成你原来的内容，官方模型列表恢复，无需重新登录。",
+                    "切回官方模式并重启 Codex？\n\n未保存的编辑会丢失。历史供应商配置和其中的明文密钥会保留，官方模型列表恢复。",
                     "切换模式", MessageBoxButton.OKCancel, MessageBoxImage.Question);
                 if (confirm != MessageBoxResult.OK) return;
 
@@ -994,6 +931,7 @@ public partial class ProviderPage : UserControl
         }
         finally
         {
+            IsEnabled = true;
             _applying = false;
         }
     }
@@ -1029,7 +967,7 @@ public partial class PreviewWindow : Window
 
         var hint = new TextBlock
         {
-            Text = "以下内容尚未写入。目标文件：" + configPath,
+            Text = "预览已隐藏供应商密钥。目标文件：" + configPath,
             TextWrapping = TextWrapping.Wrap,
             Margin = new Thickness(12, 10, 12, 0),
             FontSize = 11,

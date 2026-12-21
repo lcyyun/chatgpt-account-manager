@@ -17,14 +17,9 @@ public interface IProviderManagerService : IDisposable
 
     Task<string?> GetActiveProviderIdAsync(CancellationToken cancellationToken = default);
 
-    Task SaveProvidersAsync(
-        IReadOnlyList<ProviderDefinition> providers,
-        string? activeProviderId,
-        CancellationToken cancellationToken = default);
-
-    Task<string?> GetApiKeyAsync(string providerId, CancellationToken cancellationToken = default);
-
-    Task SetApiKeyAsync(string providerId, string apiKey, CancellationToken cancellationToken = default);
+    Task SaveProviderAsync(ProviderDefinition provider, string? originalId, string keyInput);
+    Task DeleteProviderAsync(string providerId);
+    Task<string?> ResolveApiKeyAsync(string? originalId, string baseUrl, string keyInput);
 
     Task<bool> HasApiKeyAsync(string providerId, CancellationToken cancellationToken = default);
 
@@ -66,7 +61,7 @@ public interface IProviderManagerService : IDisposable
 
     /// <summary>
     /// 预览将要写入 config.toml 的内容，不落盘。直接按传入的供应商定义预览
-    /// （即屏幕上当前的编辑），不查磁盘——保存已并入应用动作，没有"旧的已保存状态"可回退。
+    /// （即屏幕上当前的编辑），不读取已保存的密钥。
     /// </summary>
     Task<string> PreviewAsync(ProviderDefinition? provider, CancellationToken cancellationToken = default);
 
@@ -86,7 +81,7 @@ public interface IProviderManagerService : IDisposable
 
 /// <summary>切换结果，界面据此给出准确反馈。</summary>
 public sealed record ProviderApplyResult(
-    string BackupPath,
+    string? BackupPath,
     int ModelCount,
     long CatalogBytes,
     CodexRoutingMode Mode,

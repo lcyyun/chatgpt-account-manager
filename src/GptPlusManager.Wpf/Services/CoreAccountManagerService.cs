@@ -26,30 +26,38 @@ public sealed class CoreAccountManagerService : IAccountManagerService
     private readonly TotpService _totp = new();
     private readonly SemaphoreSlim _gate = new(1, 1);
     private List<AccountRecord> _records = [];
-    private readonly Dictionary<Guid, AccountRecord> _byId = [];
+    private Dictionary<Guid, AccountRecord> _byId = [];
+    private bool _loaded;
 
-    public CoreAccountManagerService(string dataRoot)
+    public CoreAccountManagerService(string dataRoot, string? userProfile = null)
     {
         _paths = new AppPaths(dataRoot);
         _accounts = new AccountRepository(_paths);
         _settings = new SettingsRepository(_paths);
         _tokens = new LegacyTokenStore(_paths);
-        _codex = new CodexAuthStore();
+        _codex = new CodexAuthStore(userProfile);
         _http = new HttpClient { Timeout = TimeSpan.FromSeconds(35) };
         _auth = new AuthClient(_http, _tokens, _codex);
         _usage = new UsageClient(_http, _auth);
     }
+
+    public Task<string?> GetCurrentCodexEmailAsync(CancellationToken cancellationToken = default) =>
+        _codex.GetCurrentEmailAsync(cancellationToken);
 
     public async Task<IReadOnlyList<AccountSnapshot>> LoadAccountsAsync(CancellationToken cancellationToken = default)
     {
         await _gate.WaitAsync(cancellationToken);
         try
         {
-            _records = (await _accounts.LoadAsync(cancellationToken)).ToList();
-            _byId.Clear();
-            foreach (var record in _records) _byId[StableId(record)] = record;
+            _loaded = false;
+            var records = (await _accounts.LoadAsync(cancellationToken)).ToList();
+            var index = BuildIndex(records);
             var currentEmail = await _codex.GetCurrentEmailAsync(cancellationToken);
-            return _records.Select(x => ToSnapshot(x, currentEmail)).ToArray();
+            var snapshots = records.Select(x => ToSnapshot(x, currentEmail)).ToArray();
+            _records = records;
+            _byId = index;
+            _loaded = true;
+            return snapshots;
         }
         finally { _gate.Release(); }
     }
@@ -60,13 +68,13 @@ public sealed class CoreAccountManagerService : IAccountManagerService
         await _gate.WaitAsync(cancellationToken);
         try
         {
-            var record = new AccountRecord { CreatedAt = DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss") };
+            EnsureLoaded();
+            EnsureUniqueEmail(request.Email);
+            var record = new AccountRecord();
             ApplyEdit(record, request);
-            _records.Add(record);
-            var id = StableId(record);
-            _byId[id] = record;
-            await _accounts.SaveAsync(_records, cancellationToken);
-            return ToSnapshot(record, await _codex.GetCurrentEmailAsync(cancellationToken));
+            var snapshot = ToSnapshot(record, await _codex.GetCurrentEmailAsync(cancellationToken));
+            await CommitAsync([.. _records, record], cancellationToken);
+            return snapshot;
         }
         finally { _gate.Release(); }
     }
@@ -77,19 +85,16 @@ public sealed class CoreAccountManagerService : IAccountManagerService
         await _gate.WaitAsync(cancellationToken);
         try
         {
-            var record = Get(accountId);
-            var oldEmail = record.Email;
-            ApplyEdit(record, request);
-            if (!string.Equals(oldEmail, record.Email, StringComparison.OrdinalIgnoreCase))
-            {
-                var oldToken = await _tokens.LoadAsync(oldEmail, cancellationToken);
-                if (oldToken is not null) await _tokens.SaveAsync(record.Email, oldToken, cancellationToken);
-                // Keep the current session ID stable. On next launch it is deterministically rebuilt
-                // from the persisted account, while commands already bound to this card remain valid now.
-                _byId[accountId] = record;
-            }
-            await _accounts.SaveAsync(_records, cancellationToken);
-            return ToSnapshot(record, await _codex.GetCurrentEmailAsync(cancellationToken));
+            var original = Get(accountId);
+            var sameEmail = string.Equals(original.Email, request.Email.Trim(), StringComparison.OrdinalIgnoreCase);
+            if (!sameEmail) EnsureUniqueEmail(request.Email);
+
+            // 令牌文件名区分邮箱大小写。仅改大小写时保留原拼写，换邮箱时清空旧身份的缓存。
+            var edited = sameEmail ? original.Copy() : new AccountRecord { CreatedAt = original.CreatedAt, IsInvalid = original.IsInvalid };
+            ApplyEdit(edited, sameEmail ? request with { Email = original.Email } : request);
+            var snapshot = ToSnapshot(edited, await _codex.GetCurrentEmailAsync(cancellationToken));
+            await CommitAsync(_records.Select(x => x == original ? edited : x).ToList(), cancellationToken);
+            return snapshot;
         }
         finally { _gate.Release(); }
     }
@@ -100,9 +105,7 @@ public sealed class CoreAccountManagerService : IAccountManagerService
         try
         {
             var record = Get(accountId);
-            _records.Remove(record);
-            _byId.Remove(accountId);
-            await _accounts.SaveAsync(_records, cancellationToken);
+            await CommitAsync(_records.Where(x => x != record).ToList(), cancellationToken);
         }
         finally { _gate.Release(); }
     }
@@ -112,10 +115,10 @@ public sealed class CoreAccountManagerService : IAccountManagerService
         await _gate.WaitAsync(cancellationToken);
         try
         {
-            var ordered = accountIds.Where(_byId.ContainsKey).Select(id => _byId[id]).ToList();
-            ordered.AddRange(_records.Where(x => !ordered.Contains(x)));
-            _records = ordered;
-            await _accounts.SaveAsync(_records, cancellationToken);
+            EnsureLoaded();
+            var ordered = accountIds.Distinct().Select(Get).ToList();
+            ordered.AddRange(_records.Except(ordered));
+            await CommitAsync(ordered, cancellationToken);
         }
         finally { _gate.Release(); }
     }
@@ -126,7 +129,7 @@ public sealed class CoreAccountManagerService : IAccountManagerService
     {
         var record = Get(accountId);
         var session = _auth.StartAuthorizationSession(
-            openSystemBrowser: true,
+            openSystemBrowser: false, // 由界面统一处理首次启动和重试，显示启动失败的提示。
             timeout: TimeSpan.FromMinutes(5),
             cancellationToken: cancellationToken);
         return new AccountAuthorizationSession(this, record, session);
@@ -150,8 +153,7 @@ public sealed class CoreAccountManagerService : IAccountManagerService
         }
 
         await _auth.SaveTokensAsync(record.Email, token).ConfigureAwait(false);
-        record.IsInvalid = false;
-        await SaveRecordsAsync(CancellationToken.None).ConfigureAwait(false);
+        await ChangeAsync(StableId(record), x => x.IsInvalid = false, CancellationToken.None).ConfigureAwait(false);
         return new AuthResult(
             true,
             false,
@@ -164,9 +166,8 @@ public sealed class CoreAccountManagerService : IAccountManagerService
         var record = Get(accountId);
         var result = await _usage.GetUsageAsync(record, cancellationToken);
         if (!result.Succeeded) throw new InvalidOperationException(Localize(result));
-        result.Value!.ApplyTo(record);
-        await SaveRecordsAsync(cancellationToken);
-        return ToUiUsage(record, result.Value);
+        var updated = await ChangeAsync(accountId, result.Value!.ApplyTo, cancellationToken);
+        return ToUiUsage(updated, result.Value);
     }
 
     public async Task<ResetCreditUiResult> ConsumeResetCreditAsync(Guid accountId, CancellationToken cancellationToken = default)
@@ -174,8 +175,7 @@ public sealed class CoreAccountManagerService : IAccountManagerService
         var record = Get(accountId);
         var result = await _usage.ConsumeResetCreditAsync(record, cancellationToken);
         if (result.Value is null) throw new InvalidOperationException(Localize(result));
-        record.ResetCreditsAvailable = result.Value.AvailableCredits;
-        await SaveRecordsAsync(cancellationToken);
+        await ChangeAsync(accountId, x => x.ResetCreditsAvailable = result.Value.AvailableCredits, cancellationToken);
         if (!result.Succeeded) throw new InvalidOperationException(Localize(result));
         var refreshed = await QueryUsageAsync(accountId, cancellationToken);
         return new(result.Value.Code, result.Value.WindowsReset, refreshed.ResetCreditsAvailable,
@@ -187,26 +187,37 @@ public sealed class CoreAccountManagerService : IAccountManagerService
         var record = Get(accountId);
         var tokenResult = await _auth.GetValidTokensAsync(record, cancellationToken: cancellationToken);
         if (!tokenResult.Succeeded) throw new InvalidOperationException(Localize(tokenResult));
-        await _codex.SwitchAccountAsync(tokenResult.Value!, cancellationToken);
-        foreach (var item in _records) item.CodexSwitchedAt = string.Empty;
-        record.CodexSwitchedAt = DateTime.Now.ToString("MM-dd HH:mm");
-        await SaveRecordsAsync(cancellationToken);
+        await _gate.WaitAsync(cancellationToken);
+        try
+        {
+            var current = Get(accountId);
+            await _codex.SwitchAccountAsync(tokenResult.Value!, cancellationToken);
+            var switchedAt = DateTime.Now.ToString("MM-dd HH:mm");
+            var records = _records.Select(item =>
+            {
+                var copy = item.Copy();
+                copy.CodexSwitchedAt = item == current ? switchedAt : string.Empty;
+                return copy;
+            }).ToList();
+            await CommitAsync(records, cancellationToken);
+        }
+        finally { _gate.Release(); }
     }
 
     public async Task<AccountSnapshot> SetInvalidAsync(Guid accountId, bool isInvalid, CancellationToken cancellationToken = default)
     {
-        var record = Get(accountId);
-        record.IsInvalid = isInvalid;
-        await SaveRecordsAsync(cancellationToken);
-        return ToSnapshot(record, await _codex.GetCurrentEmailAsync(cancellationToken));
+        var currentEmail = await _codex.GetCurrentEmailAsync(cancellationToken);
+        var record = await ChangeAsync(accountId, x => x.IsInvalid = isInvalid, cancellationToken);
+        return ToSnapshot(record, currentEmail);
     }
 
     public string ExportsDirectory => _paths.ExportsDirectory;
 
     public async Task<string> BackupJsonAsync(CancellationToken cancellationToken = default)
     {
+        EnsureLoaded();
         Directory.CreateDirectory(_paths.ExportsDirectory);
-        var path = Path.Combine(_paths.ExportsDirectory, $"accounts-{DateTime.Now:yyyyMMdd-HHmmss}.json");
+        var path = Path.Combine(_paths.ExportsDirectory, $"accounts-{DateTime.Now:yyyyMMdd-HHmmssfff}-{Guid.NewGuid():N}.json");
         // 序列化当前内存快照，而不是复制磁盘文件，保证导出内容与界面一致。
         var json = System.Text.Json.JsonSerializer.Serialize(_records, ExportJsonOptions);
         await File.WriteAllTextAsync(path, json, new UTF8Encoding(false), cancellationToken);
@@ -221,8 +232,9 @@ public sealed class CoreAccountManagerService : IAccountManagerService
 
     public async Task<string> ExportTextAsync(CancellationToken cancellationToken = default)
     {
+        EnsureLoaded();
         Directory.CreateDirectory(_paths.ExportsDirectory);
-        var path = Path.Combine(_paths.ExportsDirectory, $"accounts-{DateTime.Now:yyyyMMdd-HHmmss}.txt");
+        var path = Path.Combine(_paths.ExportsDirectory, $"accounts-{DateTime.Now:yyyyMMdd-HHmmssfff}-{Guid.NewGuid():N}.txt");
         await File.WriteAllLinesAsync(path, _records.Select(x => x.DisplayLine), new UTF8Encoding(false), cancellationToken);
         return path;
     }
@@ -246,6 +258,7 @@ public sealed class CoreAccountManagerService : IAccountManagerService
         string? backupPath = null;
         try
         {
+            EnsureLoaded();
             var incoming = AccountImportExport.Parse(content, out var parseSkipped);
             if (incoming.Count == 0)
                 throw new InvalidOperationException("没有解析到任何账号，请检查内容格式（应为 JSON 备份，或每行「邮箱 | 密码 | 密钥」）。");
@@ -253,22 +266,61 @@ public sealed class CoreAccountManagerService : IAccountManagerService
             // 导入前先备份，便于回滚一次误操作。
             backupPath = await BackupJsonAsync(cancellationToken);
 
-            var summary = AccountImportExport.Merge(_records, incoming) with { Skipped = parseSkipped };
-            if (summary.Added > 0 || summary.Updated > 0)
-            {
-                await _accounts.SaveAsync(_records, cancellationToken);
-                RebuildIndex();
-            }
+            var merged = _records.Select(x => x.Copy()).ToList();
+            var summary = AccountImportExport.Merge(merged, incoming);
+            summary = summary with { Skipped = summary.Skipped + parseSkipped };
+            if (summary.Total > 0) await CommitAsync(merged, cancellationToken);
 
             return new ImportUiResult(sourceLabel, summary, backupPath);
         }
         finally { _gate.Release(); }
     }
 
-    private void RebuildIndex()
+    private static Dictionary<Guid, AccountRecord> BuildIndex(List<AccountRecord> records)
     {
-        _byId.Clear();
-        foreach (var record in _records) _byId[StableId(record)] = record;
+        var index = new Dictionary<Guid, AccountRecord>();
+        foreach (var record in records)
+        {
+            if (!index.TryAdd(StableId(record), record))
+                throw new InvalidDataException("存在邮箱与创建时间均相同的账号，请检查 accounts.json 中的重复记录。");
+        }
+        return index;
+    }
+
+    // 调用方持有 _gate。先检查候选数据，文件原子替换成功后才发布列表和索引。
+    private async Task CommitAsync(List<AccountRecord> records, CancellationToken cancellationToken)
+    {
+        EnsureLoaded();
+        var index = BuildIndex(records);
+        await _accounts.SaveAsync(records, cancellationToken);
+        _records = records;
+        _byId = index;
+    }
+
+    // 网络请求结束后重新获取当前记录，保留等待期间已提交的其他字段。
+    private async Task<AccountRecord> ChangeAsync(Guid id, Action<AccountRecord> change, CancellationToken cancellationToken)
+    {
+        await _gate.WaitAsync(cancellationToken);
+        try
+        {
+            var original = Get(id);
+            var edited = original.Copy();
+            change(edited);
+            await CommitAsync(_records.Select(x => x == original ? edited : x).ToList(), cancellationToken);
+            return edited;
+        }
+        finally { _gate.Release(); }
+    }
+
+    private void EnsureLoaded()
+    {
+        if (!_loaded) throw new InvalidOperationException("账号数据尚未成功加载，请先重新加载。");
+    }
+
+    private void EnsureUniqueEmail(string email)
+    {
+        if (_records.Any(x => string.Equals(x.Email.Trim(), email.Trim(), StringComparison.OrdinalIgnoreCase)))
+            throw new InvalidOperationException("该邮箱已存在，请编辑已有账号。");
     }
 
     public async Task<bool> GetKeepAliveAsync(CancellationToken cancellationToken = default) =>
@@ -290,8 +342,11 @@ public sealed class CoreAccountManagerService : IAccountManagerService
         return _totp.GetCurrentCode(secret, now).Code;
     }
 
-    private async Task SaveRecordsAsync(CancellationToken cancellationToken) => await _accounts.SaveAsync(_records, cancellationToken);
-    private AccountRecord Get(Guid id) => _byId.TryGetValue(id, out var record) ? record : throw new KeyNotFoundException("账号不存在或已刷新。");
+    private AccountRecord Get(Guid id)
+    {
+        EnsureLoaded();
+        return _byId.TryGetValue(id, out var record) ? record : throw new KeyNotFoundException("账号不存在或已刷新。");
+    }
 
     private static void Validate(AccountEditRequest request)
     {
@@ -302,8 +357,9 @@ public sealed class CoreAccountManagerService : IAccountManagerService
     {
         target.Email = request.Email.Trim();
         target.Password = request.Password;
+        if (!string.IsNullOrWhiteSpace(request.TwoFactorSecret) && !_totp.IsValidSecret(request.TwoFactorSecret))
+            throw new FormatException("2FA 密钥格式不正确。");
         target.Secret = string.IsNullOrWhiteSpace(request.TwoFactorSecret) ? string.Empty : _totp.NormalizeBase32(request.TwoFactorSecret);
-        if (target.Secret.Length > 0 && !_totp.IsValidSecret(target.Secret)) throw new InvalidOperationException("2FA 密钥格式不正确。");
         target.PurchasedAt = request.PurchasedAt?.ToString("yyyy-MM-dd") ?? string.Empty;
         target.Note = request.Note.Trim();
     }
@@ -323,7 +379,7 @@ public sealed class CoreAccountManagerService : IAccountManagerService
         snapshot.SubscriptionUntil, account.ResetCreditsAvailable, account.IsInvalid);
 
     private static double Positive(double value) => value < 0 ? 0 : Math.Clamp(value, 0, 100);
-    private static DateTimeOffset? FromUnix(double value) => value > 1_000_000_000 ? DateTimeOffset.FromUnixTimeSeconds((long)value).ToLocalTime() : null;
+    private static DateTimeOffset? FromUnix(double value) => value is > 1_000_000_000 and <= 253402300799 ? DateTimeOffset.FromUnixTimeSeconds((long)value).ToLocalTime() : null;
     private static DateTimeOffset? ParseDate(string value) => DateTimeOffset.TryParse(value, out var parsed) ? parsed : null;
     private static Guid StableId(AccountRecord record)
     {
@@ -356,14 +412,13 @@ public sealed class CoreAccountManagerService : IAccountManagerService
 
         public Uri AuthorizationUri => _session.AuthorizationUri;
         public Task<AuthResult> Completion { get; }
-        public bool Reopen() => _session.OpenSystemBrowser();
+        public bool OpenPrivateWindow() => _session.OpenSystemBrowser();
         public void Cancel() => _session.Cancel();
         public void Dispose() => _session.Dispose();
     }
 
     public void Dispose()
     {
-        _usage.ToString();
         _auth.Dispose(); _codex.Dispose(); _tokens.Dispose(); _accounts.Dispose(); _settings.Dispose(); _http.Dispose(); _gate.Dispose();
     }
 }

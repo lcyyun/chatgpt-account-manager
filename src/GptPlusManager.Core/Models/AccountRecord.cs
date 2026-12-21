@@ -44,6 +44,9 @@ public sealed class AccountRecord
         ? $"{Email} | {Password}"
         : $"{Email} | {Password} | {Secret}";
 
+    // 字段均为值类型或不可变字符串。保存前只编辑副本，避免失败的修改混入下次写入。
+    public AccountRecord Copy() => (AccountRecord)MemberwiseClone();
+
     public void NormalizeStrings()
     {
         Email = Email;

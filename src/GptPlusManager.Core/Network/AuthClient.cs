@@ -1,5 +1,4 @@
 using System.Collections.Concurrent;
-using System.Diagnostics;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Security.Cryptography;
@@ -59,18 +58,7 @@ public sealed class AuthorizationSession : IAuthorizationSession
     public Uri AuthorizationUri { get; }
     public Task<OperationResult<OAuthLoginResult>> Completion { get; }
 
-    public bool OpenSystemBrowser()
-    {
-        try
-        {
-            Process.Start(new ProcessStartInfo(AuthorizationUri.AbsoluteUri) { UseShellExecute = true });
-            return true;
-        }
-        catch
-        {
-            return false;
-        }
-    }
+    public bool OpenSystemBrowser() => !Completion.IsCompleted && PrivateBrowser.TryOpen(AuthorizationUri);
 
     public void Cancel()
     {
@@ -345,6 +333,12 @@ public sealed class AuthClient : IDisposable
                 return OperationResult<TokenSet>.Failure(
                     "This account has not been authorized.",
                     "not_authorized");
+            }
+
+            if (!string.IsNullOrWhiteSpace(tokens.Email)
+                && !string.Equals(tokens.Email, account.Email, StringComparison.OrdinalIgnoreCase))
+            {
+                return OperationResult<TokenSet>.Failure("本地授权与账号邮箱不一致，请重新授权。", "account_mismatch");
             }
 
             var expiration = JwtUtility.GetExpiration(tokens.AccessToken)

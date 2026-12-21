@@ -31,9 +31,9 @@ public sealed partial class AccountViewModel : ObservableObject
         Action<AccountViewModel> planChanged, Action<string, bool> toast)
     {
         _service = service; _ui = ui; _editRequested = editRequested; _deleteRequested = deleteRequested;
-        _stateChanged = stateChanged; _validityChanged = validityChanged; _planChanged = planChanged; _toast = toast; Id = s.Id;
+        _stateChanged = stateChanged; _validityChanged = validityChanged; _planChanged = planChanged; _toast = toast;
         AuthorizeCommand = new AsyncRelayCommand(StartAuthorizationAsync, () => !IsBusy && !IsAuthorizing);
-        ReopenAuthorizationCommand = new RelayCommand(ReopenAuthorization, () => IsAuthorizing);
+        ReopenAuthorizationCommand = new RelayCommand(OpenAuthorizationWindow, () => IsAuthorizing);
         CopyAuthorizationUrlCommand = new RelayCommand(CopyAuthorizationUrl, () => IsAuthorizing);
         CancelAuthorizationCommand = new RelayCommand(CancelAuthorization, () => IsAuthorizing);
         QueryUsageCommand = new AsyncRelayCommand(QueryUsageAsync, CanRun);
@@ -52,7 +52,7 @@ public sealed partial class AccountViewModel : ObservableObject
         Tick(DateTimeOffset.Now);
     }
 
-    public Guid Id { get; }
+    public Guid Id { get; private set; }
     [ObservableProperty] private string _email = string.Empty;
     [ObservableProperty] private string _password = string.Empty;
     [ObservableProperty] private string _twoFactorSecret = string.Empty;
@@ -138,13 +138,15 @@ public sealed partial class AccountViewModel : ObservableObject
     partial void OnSubscriptionUntilChanged(DateTimeOffset? value) => OnPropertyChanged(nameof(SubscriptionText));
     partial void OnIsAuthorizingChanged(bool value)
     {
-        AuthorizeCommand.NotifyCanExecuteChanged();
+        NotifyAccountCommands();
         ReopenAuthorizationCommand.NotifyCanExecuteChanged();
         CopyAuthorizationUrlCommand.NotifyCanExecuteChanged();
         CancelAuthorizationCommand.NotifyCanExecuteChanged();
     }
 
-    partial void OnIsBusyChanged(bool value)
+    partial void OnIsBusyChanged(bool value) => NotifyAccountCommands();
+
+    private void NotifyAccountCommands()
     {
         AuthorizeCommand.NotifyCanExecuteChanged(); QueryUsageCommand.NotifyCanExecuteChanged(); EditCommand.NotifyCanExecuteChanged();
         DeleteCommand.NotifyCanExecuteChanged(); SwitchCodexCommand.NotifyCanExecuteChanged(); ConsumeResetCommand.NotifyCanExecuteChanged(); ToggleInvalidCommand.NotifyCanExecuteChanged();
@@ -157,7 +159,11 @@ public sealed partial class AccountViewModel : ObservableObject
     }
 
     public AccountEditRequest ToEditRequest() => new(Email, Password, TwoFactorSecret, PurchasedAt, Note);
-    public async Task ApplyEditAsync(AccountEditRequest request) => await RunAsync(async () => Apply(await _service.UpdateAccountAsync(Id, request)));
+    public async Task ApplyEditAsync(AccountEditRequest request) => await RunAsync(async () =>
+    {
+        Apply(await _service.UpdateAccountAsync(Id, request));
+        Tick(DateTimeOffset.Now);
+    });
     public async Task<bool> QueryUsageFromBatchAsync() { try { await QueryUsageCoreAsync(); return true; } catch (Exception ex) { _toast($"{Email}: {ex.Message}", true); return false; } }
 
     private bool CanRun() => !IsBusy && !IsAuthorizing;
@@ -170,8 +176,8 @@ public sealed partial class AccountViewModel : ObservableObject
             _authorizationSession?.Dispose();
             _authorizationSession = _service.StartAuthorization(Id);
             AuthorizationUrl = _authorizationSession.AuthorizationUri.AbsoluteUri;
-            AuthorizationStatus = "等待浏览器完成登录";
             IsAuthorizing = true;
+            OpenAuthorizationWindow();
             var result = await _authorizationSession.Completion;
             IsAuthorized = result.IsAuthorized;
             IsInvalid = result.IsInvalid;
@@ -192,15 +198,17 @@ public sealed partial class AccountViewModel : ObservableObject
         finally
         {
             IsAuthorizing = false;
+            AuthorizationUrl = string.Empty;
             _authorizationSession?.Dispose();
             _authorizationSession = null;
         }
     }
 
-    private void ReopenAuthorization()
+    private void OpenAuthorizationWindow()
     {
-        if (_authorizationSession?.Reopen() == true) AuthorizationStatus = "已重新打开浏览器，等待登录";
-        else _toast("无法打开默认浏览器，请复制登录链接后手动打开", true);
+        AuthorizationStatus = _authorizationSession?.OpenPrivateWindow() == true
+            ? "请在隐私窗口中完成登录"
+            : "无法启动隐私窗口，请复制登录链接并在隐私窗口中打开";
     }
 
     private void CopyAuthorizationUrl()
@@ -231,11 +239,9 @@ public sealed partial class AccountViewModel : ObservableObject
         finally { IsBusy = false; }
     }
 
-    /// <summary>用最新快照刷新显示（例如 Codex 当前账号在别处被切换后）。</summary>
-    public void RefreshFromSnapshot(AccountSnapshot snapshot) => Apply(snapshot);
-
     private void Apply(AccountSnapshot s)
     {
+        Id = s.Id;
         Email = s.Email; Password = s.Password; TwoFactorSecret = s.TwoFactorSecret; PurchasedAt = s.PurchasedAt; Note = s.Note;
         PlanName = s.PlanName; SubscriptionUntil = s.SubscriptionUntil; IsAuthorized = s.IsAuthorized; IsInvalid = s.IsInvalid; IsCurrentCodex = s.IsCurrentCodex;
         HasPrimaryUsage = s.HasPrimaryUsage; HasSecondaryUsage = s.HasSecondaryUsage;

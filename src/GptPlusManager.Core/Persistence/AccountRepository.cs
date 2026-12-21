@@ -26,6 +26,7 @@ public sealed class AccountRepository : IDisposable
                 .ConfigureAwait(false) ?? [];
             foreach (var account in accounts)
             {
+                if (account is null) throw new System.Text.Json.JsonException("账号列表中存在空记录。");
                 account.NormalizeStrings();
             }
 
