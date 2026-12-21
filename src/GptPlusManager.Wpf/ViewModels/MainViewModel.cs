@@ -36,9 +36,10 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         RestoreConfigCommand = new AsyncRelayCommand(RestoreConfigAsync, () => !IsBusy);
         ApplyProviderCommand = new AsyncRelayCommand(ApplyProviderAsync, () => !IsBusy);
         OpenExportsFolderCommand = new RelayCommand(OpenExportsFolder);
-        QueryAllCommand = new AsyncRelayCommand(QueryAllAsync, () => !IsBusy && Accounts.Count > 0);
+        QueryAllCommand = new AsyncRelayCommand(QueryAllAsync, () => !IsBusy && !_service.KeepAlive.IsRunning && Accounts.Count > 0);
         RestartCodexCommand = new AsyncRelayCommand(RestartCodexAsync, () => !IsBusy);
         ToggleKeepAliveCommand = new AsyncRelayCommand(ToggleKeepAliveAsync, () => !IsBusy);
+        SetKeepAliveIntervalCommand = new AsyncRelayCommand<string>(SetKeepAliveIntervalAsync, _ => !IsBusy);
         ToggleThemeCommand = new RelayCommand(ToggleTheme);
         CheckUpdateCommand = new AsyncRelayCommand(() => CheckUpdateAsync(interactive: true), () => !IsBusy);
         ThemeLabel = ThemeService.ThemeLabel;
@@ -55,7 +56,6 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     [ObservableProperty] private bool _isBusy;
     [ObservableProperty] private bool _accountLoadFailed;
     [ObservableProperty] private bool _isSavingOrder;
-    [ObservableProperty] private bool _isKeepAliveEnabled = true;
     [ObservableProperty] private string _globalTotpCountdown = "30s";
     [ObservableProperty] private string _themeLabel = string.Empty;
     [ObservableProperty] private int _globalTotpRemaining = 30;
@@ -67,7 +67,18 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     public bool CanReorder => string.IsNullOrWhiteSpace(SearchText) && SelectedPlanFilter == PlanFilterAll && !IsBusy && !IsSavingOrder;
     public int VisibleAccountCount => AccountsView.Cast<object>().Count();
     public int InvalidAccountCount => Accounts.Count(x => x.IsInvalid);
-    public string KeepAliveText => IsKeepAliveEnabled ? "保活：开" : "保活：关";
+    public string KeepAliveText => !_service.KeepAlive.Enabled ? "保活：关" :
+        _service.KeepAlive.IsRunning ? "保活中" : $"保活 · {_service.KeepAlive.IntervalHours:0.##}h";
+    public string KeepAliveHint
+    {
+        get
+        {
+            var plan = _service.KeepAlive;
+            var last = plan.LastRun?.ToLocalTime().ToString("MM-dd HH:mm") ?? "暂无记录";
+            var next = plan.NextRun?.ToLocalTime().ToString("MM-dd HH:mm") ?? "已关闭";
+            return $"仅在程序运行时检查已授权账号。右键设置间隔。\n上次执行 {last}　下次执行 {next}";
+        }
+    }
 
     public const string PlanFilterAll = "全部";
     public const string PlanFilterUnknown = "未知";
@@ -120,6 +131,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     public IAsyncRelayCommand QueryAllCommand { get; }
     public IAsyncRelayCommand RestartCodexCommand { get; }
     public IAsyncRelayCommand ToggleKeepAliveCommand { get; }
+    public IAsyncRelayCommand<string> SetKeepAliveIntervalCommand { get; }
     public IRelayCommand ToggleThemeCommand { get; }
 
     /// <summary>与 GitHub Releases 对比版本，发现新版给出下载入口。</summary>
@@ -136,10 +148,16 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         ApplyProviderCommand.NotifyCanExecuteChanged();
         QueryAllCommand.NotifyCanExecuteChanged(); RestartCodexCommand.NotifyCanExecuteChanged();
         ToggleKeepAliveCommand.NotifyCanExecuteChanged(); CheckUpdateCommand.NotifyCanExecuteChanged();
+        SetKeepAliveIntervalCommand.NotifyCanExecuteChanged();
         OnPropertyChanged(nameof(CanReorder));
     }
 
-    partial void OnIsKeepAliveEnabledChanged(bool value) => OnPropertyChanged(nameof(KeepAliveText));
+    private void NotifyKeepAlive()
+    {
+        OnPropertyChanged(nameof(KeepAliveText));
+        OnPropertyChanged(nameof(KeepAliveHint));
+        QueryAllCommand.NotifyCanExecuteChanged();
+    }
     partial void OnIsSavingOrderChanged(bool value) => OnPropertyChanged(nameof(CanReorder));
 
     public AccountViewModel[] CaptureOrder() => Accounts.ToArray();
@@ -207,7 +225,8 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         await RunGlobalAsync(async ct =>
         {
             await ReloadFromServiceAsync(ct);
-            IsKeepAliveEnabled = await _service.GetKeepAliveAsync(ct);
+            await _service.KeepAlive.InitializeAsync(ct);
+            NotifyKeepAlive();
         }, null);
 
         // 启动后静默检查一次更新：只在确有新版时提示，失败不打扰。
@@ -359,10 +378,46 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         ThemeLabel = ThemeService.ThemeLabel;
     }
 
-    private async Task ToggleKeepAliveAsync()
+    private Task ToggleKeepAliveAsync() =>
+        ConfigureKeepAliveAsync(!_service.KeepAlive.Enabled, _service.KeepAlive.IntervalHours);
+
+    private Task SetKeepAliveIntervalAsync(string? hours) =>
+        int.TryParse(hours, out var interval) ? ConfigureKeepAliveAsync(true, interval) : Task.CompletedTask;
+
+    private Task ConfigureKeepAliveAsync(bool enabled, double hours) => RunGlobalAsync(async ct =>
     {
-        var intended = !IsKeepAliveEnabled;
-        await RunGlobalAsync(async ct => { await _service.SetKeepAliveAsync(intended, ct); IsKeepAliveEnabled = intended; }, intended ? "保活已开启" : "保活已关闭");
+        await _service.KeepAlive.ConfigureAsync(enabled, hours, ct);
+        NotifyKeepAlive();
+    }, enabled ? $"已开启保活，每 {hours:0.##} 小时一次" : "保活已关闭");
+
+    private async Task RunKeepAliveAsync()
+    {
+        try
+        {
+            var task = _service.KeepAlive.RunIfDueAsync(async ct =>
+            {
+                var succeeded = 0;
+                var failed = 0;
+                foreach (var card in Accounts.ToArray())
+                {
+                    ct.ThrowIfCancellationRequested();
+                    if (!Accounts.Contains(card)) continue;
+                    var result = await card.RefreshForKeepAliveAsync(ct);
+                    if (result == true) succeeded++;
+                    if (result == false) failed++;
+                }
+                return new KeepAliveRunResult(succeeded, failed);
+            });
+            NotifyKeepAlive();
+            if (await task is { } result)
+            {
+                StatusText = $"保活完成 · {result.Succeeded} 成功 · {result.Failed} 失败";
+                AccountsView.Refresh();
+                NotifyCounts();
+            }
+        }
+        catch (Exception) { StatusText = "保活未完成，5 分钟后重试"; }
+        finally { NotifyKeepAlive(); }
     }
 
     private AccountViewModel CreateAccount(AccountSnapshot snapshot) =>
@@ -433,6 +488,8 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         var now = DateTimeOffset.Now; var seconds = 30 - (int)(now.ToUnixTimeSeconds() % 30);
         GlobalTotpRemaining = seconds; GlobalTotpCountdown = $"{seconds:00}s";
         foreach (var account in Accounts) account.Tick(now);
+        if (!IsBusy && !AccountLoadFailed && !IsSavingOrder && _service.KeepAlive.IsDue)
+            _ = RunKeepAliveAsync();
     }
 
     private async Task RunGlobalAsync(Func<CancellationToken, Task> action, string? success)

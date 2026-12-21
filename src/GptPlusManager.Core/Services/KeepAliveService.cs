@@ -1,89 +1,116 @@
 using GptPlusManager.Core.Models;
-using GptPlusManager.Core.Network;
 using GptPlusManager.Core.Persistence;
 
 namespace GptPlusManager.Core.Services;
 
-public sealed record KeepAliveRunResult(
-    int Attempted,
-    int Succeeded,
-    int Failed,
-    IReadOnlyDictionary<string, OperationResult<UsageSnapshot>> Results,
-    DateTimeOffset CompletedAt);
-
-public sealed class KeepAliveService
+public sealed record KeepAliveRunResult(int Succeeded, int Failed)
 {
-    private readonly UsageClient _usageClient;
-    private readonly AccountRepository _accountRepository;
-    private readonly SettingsRepository _settingsRepository;
-    private readonly Random _random;
+    public int Attempted => Succeeded + Failed;
+}
 
-    public KeepAliveService(
-        UsageClient usageClient,
-        AccountRepository accountRepository,
-        SettingsRepository settingsRepository,
-        Random? random = null)
+/// <summary>
+/// 由桌面端的时钟驱动。只负责调度，使用已有卡片的查询和提交流程，避免旧快照覆盖用户编辑。
+/// 所有入口均由同一 UI 调度线程调用，等待网络时允许取消或修改计划。
+/// </summary>
+public sealed class KeepAliveService(SettingsRepository repository, TimeProvider? clock = null)
+{
+    private readonly TimeProvider _clock = clock ?? TimeProvider.System;
+    private SettingsRecord _settings = new() { Enabled = false };
+    private CancellationTokenSource? _run;
+    private readonly SemaphoreSlim _settingsGate = new(1, 1);
+    private DateTimeOffset _retryAfter;
+
+    public bool Enabled => _settings.Enabled;
+    public double IntervalHours => _settings.IntervalHours;
+    public DateTimeOffset? LastRun => _settings.LastKeepAlive > 0
+        ? DateTimeOffset.FromUnixTimeSeconds((long)_settings.LastKeepAlive) : null;
+    public DateTimeOffset? NextRun
     {
-        _usageClient = usageClient ?? throw new ArgumentNullException(nameof(usageClient));
-        _accountRepository = accountRepository ?? throw new ArgumentNullException(nameof(accountRepository));
-        _settingsRepository = settingsRepository ?? throw new ArgumentNullException(nameof(settingsRepository));
-        _random = random ?? Random.Shared;
+        get
+        {
+            if (!Enabled) return null;
+            var next = DateTimeOffset.FromUnixTimeSeconds(_settings.NextKeepAlive);
+            return next > _retryAfter ? next : _retryAfter;
+        }
+    }
+    public bool IsRunning => _run is not null;
+    public bool IsDue => !IsRunning && NextRun is { } next && next <= _clock.GetUtcNow();
+
+    public async Task InitializeAsync(CancellationToken ct = default)
+    {
+        await _settingsGate.WaitAsync(ct);
+        try
+        {
+            var settings = await repository.LoadAsync(ct);
+            var now = _clock.GetUtcNow();
+            var latest = now.AddHours(settings.IntervalHours).ToUnixTimeSeconds();
+            if (settings.Enabled && (settings.NextKeepAlive <= 0 || settings.NextKeepAlive > latest))
+            {
+                // 首次启动也持久化计划。频繁关闭再打开不应把首次保活一直往后推。
+                settings.NextKeepAlive = settings.LastKeepAlive > 0
+                    ? Math.Min(latest, (long)settings.LastKeepAlive + (long)(settings.IntervalHours * 3600))
+                    : latest;
+                await repository.SaveAsync(settings, ct);
+            }
+            _settings = settings;
+        }
+        finally { _settingsGate.Release(); }
     }
 
-    public DateTimeOffset CalculateNextRun(
-        SettingsRecord settings,
-        DateTimeOffset? now = null,
-        TimeSpan? jitter = null)
+    public async Task ConfigureAsync(bool enabled, double hours, CancellationToken ct = default)
     {
-        ArgumentNullException.ThrowIfNull(settings);
-        settings.Normalize();
-        var current = now ?? DateTimeOffset.UtcNow;
-        var jitterRange = jitter ?? TimeSpan.FromHours(1.5);
-        var jitterSeconds = (_random.NextDouble() * 2 - 1) * jitterRange.TotalSeconds;
-        var next = current.AddHours(settings.IntervalHours).AddSeconds(jitterSeconds);
-        return next < current.AddMinutes(5) ? current.AddMinutes(5) : next;
+        Cancel();
+        await _settingsGate.WaitAsync(ct);
+        try
+        {
+            var settings = await repository.LoadAsync(ct);
+            settings.Enabled = enabled;
+            settings.IntervalHours = hours;
+            settings.Normalize();
+            settings.NextKeepAlive = enabled ? _clock.GetUtcNow().AddHours(settings.IntervalHours).ToUnixTimeSeconds() : 0;
+            await repository.SaveAsync(settings, ct);
+            _settings = settings;
+            _retryAfter = default;
+        }
+        finally { _settingsGate.Release(); }
     }
 
-    public async Task<KeepAliveRunResult> RunOnceAsync(CancellationToken cancellationToken = default)
+    public void Cancel() => _run?.Cancel();
+
+    public async Task<KeepAliveRunResult?> RunIfDueAsync(Func<CancellationToken, Task<KeepAliveRunResult>> refresh)
     {
-        var accounts = (await _accountRepository.LoadAsync(cancellationToken).ConfigureAwait(false)).ToList();
-        var results = new Dictionary<string, OperationResult<UsageSnapshot>>(StringComparer.OrdinalIgnoreCase);
-        var attempted = 0;
-        var succeeded = 0;
-
-        foreach (var account in accounts.Where(account => !account.IsInvalid))
+        if (!IsDue || _settingsGate.CurrentCount == 0) return null;
+        using var run = new CancellationTokenSource();
+        _run = run;
+        try
         {
-            cancellationToken.ThrowIfCancellationRequested();
-            var result = await _usageClient.GetUsageAsync(account, cancellationToken).ConfigureAwait(false);
-            if (!result.Succeeded && result.ErrorCode == "not_authorized")
+            var result = await refresh(run.Token);
+            run.Token.ThrowIfCancellationRequested();
+            if (result.Attempted == 0)
             {
-                continue;
+                _retryAfter = _clock.GetUtcNow().AddMinutes(5);
+                return null;
             }
 
-            attempted++;
-            results[account.Email] = result;
-            if (result.Succeeded)
+            await _settingsGate.WaitAsync(run.Token);
+            try
             {
-                result.Value!.ApplyTo(account);
-                succeeded++;
+                var settings = await repository.LoadAsync(run.Token);
+                var now = _clock.GetUtcNow();
+                settings.LastKeepAlive = now.ToUnixTimeSeconds();
+                settings.NextKeepAlive = now.AddHours(settings.IntervalHours).ToUnixTimeSeconds();
+                await repository.SaveAsync(settings, run.Token);
+                _settings = settings;
             }
+            finally { _settingsGate.Release(); }
+            return result;
         }
-
-        var completedAt = DateTimeOffset.UtcNow;
-        if (attempted > 0)
+        catch (OperationCanceledException) when (run.IsCancellationRequested) { return null; }
+        catch
         {
-            await _accountRepository.SaveAsync(accounts, cancellationToken).ConfigureAwait(false);
+            _retryAfter = _clock.GetUtcNow().AddMinutes(5);
+            throw;
         }
-
-        var settings = await _settingsRepository.LoadAsync(cancellationToken).ConfigureAwait(false);
-        settings.LastKeepAlive = completedAt.ToUnixTimeSeconds();
-        await _settingsRepository.SaveAsync(settings, cancellationToken).ConfigureAwait(false);
-
-        return new KeepAliveRunResult(
-            attempted,
-            succeeded,
-            attempted - succeeded,
-            results,
-            completedAt);
+        finally { _run = null; }
     }
 }

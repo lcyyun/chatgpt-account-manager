@@ -29,14 +29,16 @@ public sealed class CoreAccountManagerService : IAccountManagerService
     private Dictionary<Guid, AccountRecord> _byId = [];
     private bool _loaded;
 
-    public CoreAccountManagerService(string dataRoot, string? userProfile = null)
+    public CoreAccountManagerService(string dataRoot, string? userProfile = null, HttpMessageHandler? handler = null)
     {
         _paths = new AppPaths(dataRoot);
         _accounts = new AccountRepository(_paths);
         _settings = new SettingsRepository(_paths);
+        KeepAlive = new KeepAliveService(_settings);
         _tokens = new LegacyTokenStore(_paths);
         _codex = new CodexAuthStore(userProfile);
-        _http = new HttpClient { Timeout = TimeSpan.FromSeconds(35) };
+        _http = handler is null ? new HttpClient() : new HttpClient(handler);
+        _http.Timeout = TimeSpan.FromSeconds(35);
         _auth = new AuthClient(_http, _tokens, _codex);
         _usage = new UsageClient(_http, _auth);
     }
@@ -219,16 +221,9 @@ public sealed class CoreAccountManagerService : IAccountManagerService
         Directory.CreateDirectory(_paths.ExportsDirectory);
         var path = Path.Combine(_paths.ExportsDirectory, $"accounts-{DateTime.Now:yyyyMMdd-HHmmssfff}-{Guid.NewGuid():N}.json");
         // 序列化当前内存快照，而不是复制磁盘文件，保证导出内容与界面一致。
-        var json = System.Text.Json.JsonSerializer.Serialize(_records, ExportJsonOptions);
-        await File.WriteAllTextAsync(path, json, new UTF8Encoding(false), cancellationToken);
+        await AccountRepository.WriteBackupAsync(path, _records, cancellationToken);
         return path;
     }
-
-    private static readonly System.Text.Json.JsonSerializerOptions ExportJsonOptions = new()
-    {
-        WriteIndented = true,
-        TypeInfoResolver = new System.Text.Json.Serialization.Metadata.DefaultJsonTypeInfoResolver()
-    };
 
     public async Task<string> ExportTextAsync(CancellationToken cancellationToken = default)
     {
@@ -323,15 +318,7 @@ public sealed class CoreAccountManagerService : IAccountManagerService
             throw new InvalidOperationException("该邮箱已存在，请编辑已有账号。");
     }
 
-    public async Task<bool> GetKeepAliveAsync(CancellationToken cancellationToken = default) =>
-        (await _settings.LoadAsync(cancellationToken)).Enabled;
-
-    public async Task SetKeepAliveAsync(bool enabled, CancellationToken cancellationToken = default)
-    {
-        var settings = await _settings.LoadAsync(cancellationToken);
-        settings.Enabled = enabled;
-        await _settings.SaveAsync(settings, cancellationToken);
-    }
+    public KeepAliveService KeepAlive { get; }
 
     public Task RestartCodexAsync(CancellationToken cancellationToken = default) =>
         _processes.RestartAsync(cancellationToken: cancellationToken);
@@ -419,6 +406,7 @@ public sealed class CoreAccountManagerService : IAccountManagerService
 
     public void Dispose()
     {
+        KeepAlive.Cancel();
         _auth.Dispose(); _codex.Dispose(); _tokens.Dispose(); _accounts.Dispose(); _settings.Dispose(); _http.Dispose(); _gate.Dispose();
     }
 }

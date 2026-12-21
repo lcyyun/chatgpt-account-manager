@@ -1,6 +1,7 @@
 using GptPlusManager.Core.Models;
 using GptPlusManager.Core.Persistence;
 using GptPlusManager.Core.Security;
+using GptPlusManager.Core.Services;
 using GptPlusManager.Wpf.Services;
 using Xunit;
 
@@ -109,6 +110,32 @@ public sealed class AccountServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task EncryptedBackup_ImportsIntoNewProfileAndRestoresPasswordAndTotp()
+    {
+        await _service.LoadAccountsAsync();
+        var input = First with { TwoFactorSecret = "JBSWY3DPEHPK3PXP" };
+        await _service.AddAccountAsync(input);
+        var path = await _service.BackupJsonAsync();
+        var backup = await File.ReadAllTextAsync(path);
+        var other = Path.Combine(_root.FullName, "restored");
+        using var service = new CoreAccountManagerService(other, other);
+        await service.LoadAccountsAsync();
+        var result = await service.ImportTextAsync(backup, "backup");
+        Assert.Equal(1, result.Summary.Added);
+        var restored = Assert.Single(await service.LoadAccountsAsync());
+        Assert.Equal(input.Password, restored.Password);
+        Assert.Equal(input.TwoFactorSecret, restored.TwoFactorSecret);
+        var now = DateTimeOffset.FromUnixTimeSeconds(1800000000);
+        Assert.Equal(_service.GenerateTotp(input.TwoFactorSecret, now), service.GenerateTotp(restored.TwoFactorSecret, now));
+        foreach (var file in _root.EnumerateFiles("*", SearchOption.AllDirectories))
+        {
+            var text = await File.ReadAllTextAsync(file.FullName);
+            Assert.DoesNotContain(input.Password, text);
+            Assert.DoesNotContain(input.TwoFactorSecret, text);
+        }
+    }
+
+    [Fact]
     public async Task MismatchedLegacyAuthorization_CannotSwitchCodex()
     {
         await _service.LoadAccountsAsync();
@@ -128,8 +155,12 @@ public sealed class AccountServiceTests : IDisposable
         var first = await _service.ImportTextAsync("one@example.test | changed", "test");
         var second = await _service.ImportTextAsync("two@example.test | another", "test");
         Assert.NotEqual(first.BackupPath, second.BackupPath);
-        Assert.Contains(First.Password, await File.ReadAllTextAsync(first.BackupPath!));
-        Assert.Contains("changed", await File.ReadAllTextAsync(second.BackupPath!));
+        var firstBackup = await File.ReadAllTextAsync(first.BackupPath!);
+        var secondBackup = await File.ReadAllTextAsync(second.BackupPath!);
+        Assert.DoesNotContain(First.Password, firstBackup);
+        Assert.DoesNotContain("changed", secondBackup);
+        Assert.Equal(First.Password, Assert.Single(AccountImportExport.Parse(firstBackup, out _)).Password);
+        Assert.Equal("changed", Assert.Single(AccountImportExport.Parse(secondBackup, out _)).Password);
     }
 
     public void Dispose()

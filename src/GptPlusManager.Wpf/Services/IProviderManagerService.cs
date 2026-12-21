@@ -20,6 +20,7 @@ public interface IProviderManagerService : IDisposable
     Task SaveProviderAsync(ProviderDefinition provider, string? originalId, string keyInput);
     Task DeleteProviderAsync(string providerId);
     Task<string?> ResolveApiKeyAsync(string? originalId, string baseUrl, string keyInput);
+    Task<ProviderHealth> CheckHealthAsync(string? originalId, string baseUrl, string keyInput, CancellationToken ct);
 
     Task<bool> HasApiKeyAsync(string providerId, CancellationToken cancellationToken = default);
 

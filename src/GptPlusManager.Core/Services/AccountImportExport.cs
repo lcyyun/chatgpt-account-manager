@@ -42,20 +42,22 @@ public static class AccountImportExport
         List<AccountRecord>? records;
         try
         {
-            records = JsonSerializer.Deserialize<List<AccountRecord>>(content, JsonDefaults.Compact);
+            using var document = JsonDocument.Parse(content);
+            var root = document.RootElement;
+            if (root.ValueKind == JsonValueKind.Object && !root.TryGetProperty("Format", out _)
+                && !root.TryGetProperty("Payload", out _))
+            {
+                var single = root.Deserialize<AccountRecord>(JsonDefaults.Compact);
+                records = single is null ? null : [single];
+            }
+            else
+            {
+                records = AccountFile.Decode(root);
+            }
         }
         catch (JsonException)
         {
-            // 兼容仅含单个对象的导出文件。
-            try
-            {
-                var single = JsonSerializer.Deserialize<AccountRecord>(content, JsonDefaults.Compact);
-                records = single is null ? null : [single];
-            }
-            catch (JsonException)
-            {
-                return [];
-            }
+            return [];
         }
 
         if (records is null)

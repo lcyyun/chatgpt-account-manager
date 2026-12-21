@@ -62,7 +62,7 @@
                 <!-- 批量导入页 -->
                 <Grid x:Name="ImportPage" Visibility="Collapsed">
                     <StackPanel>
-                        <TextBlock Text="粘贴 JSON 备份，或每行「邮箱 | 密码 | 密钥」；也可从文件选择。已存在的邮箱只更新填写的字段，不会清空已有密码或密钥。"
+                        <TextBlock Text="可读取本机当前用户的加密 JSON、旧版 JSON 或每行「邮箱 | 密码 | 密钥」。已有账号只更新非空字段。"
                                    Style="{StaticResource MutedText}" TextWrapping="Wrap"/>
                         <TextBox x:Name="ImportTextBox" Height="190" Margin="0,10,0,0" AcceptsReturn="True" TextWrapping="NoWrap"
                                  VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto"

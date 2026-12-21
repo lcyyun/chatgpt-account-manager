@@ -168,6 +168,22 @@ public sealed partial class AccountViewModel : ObservableObject
 
     private bool CanRun() => !IsBusy && !IsAuthorizing;
 
+    public async Task<bool?> RefreshForKeepAliveAsync(CancellationToken ct)
+    {
+        if (!IsAuthorized || IsInvalid || !CanRun()) return null;
+        IsBusy = true;
+        try
+        {
+            var snapshot = await _service.QueryUsageAsync(Id, ct);
+            ct.ThrowIfCancellationRequested();
+            Apply(snapshot);
+            Tick(DateTimeOffset.Now);
+            return true;
+        }
+        catch (Exception) when (!ct.IsCancellationRequested) { return false; }
+        finally { IsBusy = false; }
+    }
+
     private async Task StartAuthorizationAsync()
     {
         if (IsAuthorizing) return;

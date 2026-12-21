@@ -85,9 +85,10 @@ public sealed class ProviderModelProbe
     /// 解析模型列表。兼容 OpenAI 的 <c>{"data":[{"id":...}]}</c> 与更宽松的
     /// <c>{"models":[...]}</c> / <c>["id", ...]</c> 形式——中转站实现并不统一。
     /// </summary>
-    private static List<string> ParseModelIds(string body)
+    internal static List<string> ParseModelIds(string body)
     {
         var ids = new List<string>();
+        var seen = new HashSet<string>(StringComparer.Ordinal);
 
         JsonNode? root;
         try
@@ -122,7 +123,7 @@ public sealed class ProviderModelProbe
                 _ => null,
             };
 
-            if (!string.IsNullOrWhiteSpace(id) && !ids.Contains(id, StringComparer.Ordinal))
+            if (!string.IsNullOrWhiteSpace(id) && seen.Add(id))
             {
                 ids.Add(id);
             }

@@ -11,6 +11,7 @@ public sealed class CoreProviderManagerService : IProviderManagerService
     private readonly ProviderSecrets _secrets;
     private readonly ModelCatalogBuilder _catalogs;
     private readonly ProviderModelProbe _probe = new();
+    private readonly ProviderHealthProbe _health = new();
     private readonly ProviderConnectionTester _tester = new();
     private readonly ClientProcessService _processes = new();
 
@@ -47,6 +48,16 @@ public sealed class CoreProviderManagerService : IProviderManagerService
         _registry.GetActiveProviderIdAsync(cancellationToken);
 
     private static bool SameId(string? a, string? b) => string.Equals(a, b, StringComparison.OrdinalIgnoreCase);
+
+    public async Task<ProviderHealth> CheckHealthAsync(string? originalId, string baseUrl, string keyInput, CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
+        string? key;
+        try { key = await ResolveApiKeyAsync(originalId, baseUrl, keyInput); }
+        catch (InvalidOperationException) { return new(null, "地址已变更，需重新填写密钥"); }
+        catch (FormatException) { return new(false, "密钥格式错误"); }
+        return await _health.CheckAsync(baseUrl, key, ct);
+    }
 
     public async Task<string?> ResolveApiKeyAsync(string? originalId, string baseUrl, string keyInput)
     {

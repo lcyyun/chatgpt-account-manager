@@ -200,7 +200,17 @@
                     <Button Command="{Binding QueryAllCommand}" Style="{StaticResource ToolbarButton}" AutomationProperties.Name="一键查用量">
                         <StackPanel Orientation="Horizontal"><Viewbox Width="18" Height="18" Margin="0,0,7,0"><Path Data="{StaticResource IconBolt}" Fill="{DynamicResource GreenBrush}"/></Viewbox><TextBlock Text="一键查用量"/></StackPanel>
                     </Button>
-                    <Button Command="{Binding ToggleKeepAliveCommand}" Style="{StaticResource ToolbarButton}" AutomationProperties.Name="切换保活">
+                    <Button Command="{Binding ToggleKeepAliveCommand}" Style="{StaticResource ToolbarButton}" AutomationProperties.Name="切换保活"
+                            ToolTip="{Binding KeepAliveHint}">
+                        <Button.ContextMenu>
+                            <ContextMenu DataContext="{Binding PlacementTarget.DataContext, RelativeSource={RelativeSource Self}}">
+                                <MenuItem Header="开启保活并设置间隔" IsEnabled="False"/>
+                                <MenuItem Header="每 6 小时" Command="{Binding SetKeepAliveIntervalCommand}" CommandParameter="6"/>
+                                <MenuItem Header="每 8 小时" Command="{Binding SetKeepAliveIntervalCommand}" CommandParameter="8"/>
+                                <MenuItem Header="每 12 小时" Command="{Binding SetKeepAliveIntervalCommand}" CommandParameter="12"/>
+                                <MenuItem Header="每 24 小时" Command="{Binding SetKeepAliveIntervalCommand}" CommandParameter="24"/>
+                            </ContextMenu>
+                        </Button.ContextMenu>
                         <TextBlock Text="{Binding KeepAliveText}"/>
                     </Button>
                     <Button Command="{Binding RestartCodexCommand}" Style="{StaticResource ToolbarButton}" AutomationProperties.Name="重启 Codex">

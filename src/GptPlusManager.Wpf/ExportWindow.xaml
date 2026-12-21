@@ -16,9 +16,9 @@
                     Margin="0,8,0,0" Click="OpenFolder_Click"/>
 
             <TextBlock Text="选择要生成的导出文件" Style="{StaticResource SectionLabel}" Margin="0,22,0,0"/>
-            <CheckBox x:Name="JsonBackupCheck" Content="JSON 备份（完整字段，可用于导入还原）" IsChecked="True"
+            <CheckBox x:Name="JsonBackupCheck" Content="加密 JSON 备份（使用本机当前 Windows 用户还原）" IsChecked="True"
                       Margin="0,10,0,0" Foreground="{DynamicResource TextBrush}"/>
-            <CheckBox x:Name="TextExportCheck" Content="文本清单（每行「邮箱 | 密码 | 2FA 密钥」）" IsChecked="True"
+            <CheckBox x:Name="TextExportCheck" Content="明文清单（包含邮箱、密码和 2FA 密钥）" IsChecked="False"
                       Margin="0,8,0,0" Foreground="{DynamicResource TextBrush}"/>
 
             <Button Content="开始导出" Style="{StaticResource PrimaryButton}" HorizontalAlignment="Left"

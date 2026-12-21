@@ -39,8 +39,7 @@ public interface IAccountManagerService : IDisposable
     /// <summary>把粘贴或读取到的内容合并进现有账号，导入前会自动备份当前数据。</summary>
     Task<ImportUiResult> ImportTextAsync(string content, string sourceLabel, CancellationToken cancellationToken = default);
 
-    Task<bool> GetKeepAliveAsync(CancellationToken cancellationToken = default);
-    Task SetKeepAliveAsync(bool enabled, CancellationToken cancellationToken = default);
+    KeepAliveService KeepAlive { get; }
     Task RestartCodexAsync(CancellationToken cancellationToken = default);
     string GenerateTotp(string secret, DateTimeOffset now);
 }

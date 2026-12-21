@@ -1,3 +1,4 @@
+using System.Text.Json;
 using GptPlusManager.Core.Models;
 
 namespace GptPlusManager.Core.Persistence;
@@ -22,13 +23,18 @@ public sealed class AccountRepository : IDisposable
         await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
-            var accounts = await AtomicJsonFile.ReadAsync<List<AccountRecord>>(_path, cancellationToken)
-                .ConfigureAwait(false) ?? [];
+            var file = await AtomicJsonFile.ReadAsync<JsonElement?>(_path, cancellationToken).ConfigureAwait(false);
+            if (file is null) return [];
+            var accounts = AccountFile.Decode(file.Value);
             foreach (var account in accounts)
             {
-                if (account is null) throw new System.Text.Json.JsonException("账号列表中存在空记录。");
+                if (account is null) throw new JsonException("账号列表中存在空记录。");
                 account.NormalizeStrings();
             }
+
+            // 旧版数组先完整解析，再以原 JSON 迁移，保留旧版额外字段。迁移失败时不返回空列表。
+            if (file.Value.ValueKind == JsonValueKind.Array)
+                await AccountFile.WriteAsync(_path, file.Value, cancellationToken).ConfigureAwait(false);
 
             return accounts;
         }
@@ -51,13 +57,16 @@ public sealed class AccountRepository : IDisposable
         await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
-            await AtomicJsonFile.WriteAsync(_path, snapshot, cancellationToken).ConfigureAwait(false);
+            await AccountFile.WriteAsync(_path, snapshot, cancellationToken).ConfigureAwait(false);
         }
         finally
         {
             _gate.Release();
         }
     }
+
+    public static Task WriteBackupAsync(string path, IReadOnlyList<AccountRecord> accounts, CancellationToken cancellationToken = default) =>
+        AccountFile.WriteAsync(path, accounts, cancellationToken);
 
     public void Dispose() => _gate.Dispose();
 }

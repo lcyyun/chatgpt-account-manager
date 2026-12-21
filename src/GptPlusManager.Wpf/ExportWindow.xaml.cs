@@ -36,11 +36,15 @@ public partial class ExportWindow : Window
             return;
         }
 
+        var exportText = TextExportCheck.IsChecked == true;
+        if (exportText && !_ui.Confirm("确认导出明文", "任何能读取此文件的人都能看到密码和 2FA 密钥。确定继续导出明文吗？"))
+            return;
         var written = new List<string>();
+        IsEnabled = false;
         try
         {
             if (JsonBackupCheck.IsChecked == true) written.Add(await _service.BackupJsonAsync());
-            if (TextExportCheck.IsChecked == true) written.Add(await _service.ExportTextAsync());
+            if (exportText) written.Add(await _service.ExportTextAsync());
 
             ExportStatus.Text = "导出完成：\n" + string.Join("\n", written.ConvertAll(Path.GetFileName));
             // 定位到最后一个文件，方便立即查看或复制。
@@ -50,5 +54,6 @@ public partial class ExportWindow : Window
         {
             ExportStatus.Text = "导出失败：" + ex.Message;
         }
+        finally { IsEnabled = true; }
     }
 }

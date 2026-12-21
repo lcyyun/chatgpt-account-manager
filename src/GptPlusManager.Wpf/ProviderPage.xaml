@@ -2,6 +2,19 @@
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
     <UserControl.Resources>
+        <Style x:Key="HealthLabel" TargetType="TextBlock" BasedOn="{StaticResource MutedText}">
+            <Setter Property="FontSize" Value="11"/>
+            <Setter Property="Margin" Value="0,4,0,0"/>
+            <Setter Property="TextWrapping" Value="Wrap"/>
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding Healthy}" Value="True">
+                    <Setter Property="Foreground" Value="{DynamicResource GreenBrush}"/>
+                </DataTrigger>
+                <DataTrigger Binding="{Binding Healthy}" Value="False">
+                    <Setter Property="Foreground" Value="{DynamicResource DangerBrush}"/>
+                </DataTrigger>
+            </Style.Triggers>
+        </Style>
         <Style x:Key="ProviderListBoxItem" TargetType="ListBoxItem">
             <Setter Property="Padding" Value="10,8"/>
             <Setter Property="Foreground" Value="{DynamicResource TextBrush}"/>
@@ -84,7 +97,12 @@
                         <RowDefinition Height="*"/>
                         <RowDefinition Height="Auto"/>
                     </Grid.RowDefinitions>
-                    <TextBlock Text="供应商" Style="{StaticResource SectionLabel}" Margin="12,11,12,7"/>
+                    <DockPanel Margin="12,8,10,7">
+                        <Button x:Name="CheckAllButton" Content="检测全部" DockPanel.Dock="Right"
+                                Click="CheckAll_Click" Style="{StaticResource ModernButton}"
+                                ToolTip="并行读取已保存供应商的模型列表，最多同时检测 3 家"/>
+                        <TextBlock Text="供应商" Style="{StaticResource SectionLabel}" VerticalAlignment="Center"/>
+                    </DockPanel>
                     <ListBox x:Name="ProviderList" Grid.Row="1" Background="Transparent" BorderThickness="0"
                              ItemContainerStyle="{StaticResource ProviderListBoxItem}"
                              SelectionChanged="ProviderList_SelectionChanged">
@@ -94,6 +112,7 @@
                                     <TextBlock Text="{Binding Title}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
                                     <TextBlock Text="{Binding Subtitle}" Style="{StaticResource MutedText}"
                                                FontSize="11" TextTrimming="CharacterEllipsis"/>
+                                    <TextBlock Text="{Binding HealthText}" Style="{StaticResource HealthLabel}" MaxWidth="226"/>
                                 </StackPanel>
                             </DataTemplate>
                         </ListBox.ItemTemplate>
@@ -122,7 +141,16 @@
 
                     <ScrollViewer x:Name="DetailScroller" VerticalScrollBarVisibility="Auto">
                         <StackPanel>
-                            <TextBlock Text="供应商详情" Style="{StaticResource SectionLabel}"/>
+                            <DockPanel>
+                                <Button x:Name="CheckCurrentButton" Content="检测连接" DockPanel.Dock="Right"
+                                        Click="CheckCurrent_Click" Style="{StaticResource ModernButton}"
+                                        ToolTip="用当前地址和密钥读取 /models，不发送对话。模型实际可用性请用下方单模型测试。"/>
+                                <StackPanel>
+                                    <TextBlock Text="供应商详情" Style="{StaticResource SectionLabel}"/>
+                                    <TextBlock DataContext="{Binding SelectedItem, ElementName=ProviderList}"
+                                               Text="{Binding HealthText}" Style="{StaticResource HealthLabel}"/>
+                                </StackPanel>
+                            </DockPanel>
 
                             <Grid Margin="0,12,0,0">
                                 <Grid.ColumnDefinitions>
@@ -155,11 +183,11 @@
                                 <PasswordBox x:Name="ApiKeyBox" MinHeight="36" Padding="10,7,40,7"
                                              Background="{DynamicResource InputBrush}"
                                              BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1"
-                                             Foreground="{DynamicResource TextBrush}"/>
+                                             Foreground="{DynamicResource TextBrush}" PasswordChanged="KeyInput_Changed"/>
                                 <TextBox x:Name="ApiKeyPlainBox" MinHeight="36" Padding="10,7,40,7"
                                          Visibility="Collapsed"
                                          Style="{StaticResource ModernTextBox}"
-                                         IsUndoEnabled="False"/>
+                                         IsUndoEnabled="False" TextChanged="KeyInput_Changed"/>
                                 <Button x:Name="RevealKeyButton" HorizontalAlignment="Right" VerticalAlignment="Center"
                                         Width="30" Height="30" Margin="0,0,4,0"
                                         Style="{StaticResource IconButton}"

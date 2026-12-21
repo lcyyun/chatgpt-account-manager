@@ -26,6 +26,8 @@ public partial class ProviderPage : UserControl
     /// </summary>
     private bool _syncing;
     private bool _keyRevealed;
+    private bool _movingKey;
+    private CancellationTokenSource? _healthChecks;
 
     /// <summary>本次载入时是否自动修复了取 token 命令路径（用于提示用户）。</summary>
     private bool _selfHealed;
@@ -43,6 +45,8 @@ public partial class ProviderPage : UserControl
     {
         InitializeComponent();
         _service = service;
+        IsVisibleChanged += (_, _) => { if (!IsVisible) _healthChecks?.Cancel(); };
+        Unloaded += (_, _) => _healthChecks?.Cancel();
         ConfigPathText.Text = "配置文件：" + service.ConfigPath;
     }
 
@@ -64,6 +68,8 @@ public partial class ProviderPage : UserControl
     {
         await LoadAsync();
         ApiKeyBox.Focus();
+        if (IsVisible && ProviderList.SelectedItem is ProviderRow row && _savedIds.ContainsKey(row.Definition))
+            await CheckConnectionsAsync([row], useInput: false);
     }
 
     /// <summary>供宿主在切回本页时读取当前模式（标签上做提示用）。</summary>
@@ -168,6 +174,7 @@ public partial class ProviderPage : UserControl
 
     private void RefreshProviderList(string? selectId = null)
     {
+        _healthChecks?.Cancel();
         var items = _providers.Select(p => new ProviderRow(p)).ToList();
         ProviderList.ItemsSource = items;
 
@@ -195,6 +202,25 @@ public partial class ProviderPage : UserControl
         public string Id => Definition.Id;
         public string Title => string.IsNullOrWhiteSpace(Definition.DisplayName) ? Definition.Id : Definition.DisplayName;
         public string Subtitle => $"{Definition.Id} · {Definition.Models.Count} 个模型";
+        public string HealthText { get; private set; } = "尚未检测";
+        public bool? Healthy { get; private set; }
+        public int Revision { get; private set; }
+        public bool UsedDraftKey { get; set; }
+
+        public void SetHealth(string text, bool? healthy = null)
+        {
+            HealthText = text;
+            Healthy = healthy;
+            PropertyChanged?.Invoke(this, new(nameof(HealthText)));
+            PropertyChanged?.Invoke(this, new(nameof(Healthy)));
+        }
+
+        public void Invalidate()
+        {
+            Revision++;
+            UsedDraftKey = false;
+            SetHealth("待重新检测");
+        }
 
         /// <summary>
         /// 就地刷新标题，而不是重建整个列表。
@@ -362,10 +388,87 @@ public partial class ProviderPage : UserControl
 
     private ProviderDefinition? Selected => (ProviderList.SelectedItem as ProviderRow)?.Definition;
 
+    private async void CheckCurrent_Click(object sender, RoutedEventArgs e)
+    {
+        if (ProviderList.SelectedItem is ProviderRow row)
+            await CheckConnectionsAsync([row], useInput: true);
+    }
+
+    private async void CheckAll_Click(object sender, RoutedEventArgs e)
+    {
+        if (_healthChecks is not null) { _healthChecks.Cancel(); return; }
+        await CheckConnectionsAsync(ProviderList.Items.Cast<ProviderRow>().ToArray(), useInput: false);
+    }
+
+    private async Task CheckConnectionsAsync(ProviderRow[] rows, bool useInput)
+    {
+        _healthChecks?.Cancel();
+        using var checks = new CancellationTokenSource();
+        using var slots = new SemaphoreSlim(3);
+        _healthChecks = checks;
+        CheckAllButton.Content = "取消检测";
+        CheckCurrentButton.IsEnabled = false;
+        try { await Task.WhenAll(rows.Select(CheckRowAsync)); }
+        finally
+        {
+            if (_healthChecks == checks)
+            {
+                _healthChecks = null;
+                CheckAllButton.Content = "检测全部";
+                CheckCurrentButton.IsEnabled = true;
+            }
+        }
+
+        async Task CheckRowAsync(ProviderRow row)
+        {
+            var savedId = _savedIds.GetValueOrDefault(row.Definition);
+            if (!useInput && (savedId is null || (row.Definition == Selected && !string.IsNullOrWhiteSpace(CurrentKeyInput()))))
+            {
+                row.SetHealth("有未保存的输入，请单独检测");
+                return;
+            }
+            var revision = row.Revision;
+            var url = row.Definition.BaseUrl;
+            var input = useInput ? CurrentKeyInput() : string.Empty;
+            row.UsedDraftKey = !string.IsNullOrWhiteSpace(input);
+            row.SetHealth("检测中…");
+            try
+            {
+                await slots.WaitAsync(checks.Token);
+                try
+                {
+                    if (revision != row.Revision) return;
+                    var result = await _service.CheckHealthAsync(savedId, url, input, checks.Token);
+                    checks.Token.ThrowIfCancellationRequested();
+                    if (revision != row.Revision) return;
+                    var latency = result.Milliseconds is long ms ? $" · {ms} ms" : "";
+                    var draft = row.UsedDraftKey ? " · 未保存密钥" : "";
+                    row.SetHealth($"{result.Status}{latency} · {DateTime.Now:HH:mm}{draft}", result.Healthy);
+                }
+                finally { slots.Release(); }
+            }
+            catch (OperationCanceledException) when (checks.IsCancellationRequested)
+            {
+                if (revision == row.Revision && _healthChecks == checks) row.SetHealth("已取消");
+            }
+            catch (Exception)
+            {
+                if (revision == row.Revision && _healthChecks == checks) row.SetHealth("检测失败，请检查配置", false);
+            }
+        }
+    }
+
+    private void KeyInput_Changed(object sender, RoutedEventArgs e)
+    {
+        if (!_syncing && !_movingKey && ProviderList.SelectedItem is ProviderRow row) row.Invalidate();
+    }
+
     // ---------- 列表操作 ----------
 
     private async void ProviderList_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
+        foreach (var previous in e.RemovedItems.OfType<ProviderRow>())
+            if (previous.UsedDraftKey) previous.Invalidate();
         // 这里刻意不检查 _loading：LoadAsync 期间也要把详情填上，否则会出现
         // "左侧高亮已选中、右侧一片空白"的状态。防止"程序化写入被当成用户编辑"
         // 是 _syncing 的职责，由下面真正写字段时开启。
@@ -473,7 +576,11 @@ public partial class ProviderPage : UserControl
         SyncModelsFromRows();
 
         // 就地刷新左侧标题——重建列表会把用户的输入顶掉（见 ProviderRow.Refresh 注释）。
-        if (ProviderList.SelectedItem is ProviderRow row) row.Refresh();
+        if (ProviderList.SelectedItem is ProviderRow row)
+        {
+            if (sender == BaseUrlBox || sender == ProviderIdBox) row.Invalidate();
+            row.Refresh();
+        }
     }
 
     /// <summary>
@@ -700,8 +807,13 @@ public partial class ProviderPage : UserControl
     {
         // 只在切换时搬运输入，隐藏后清空明文框，不保留可撤销的密钥历史。
         var value = RevealToggle.Resolve(_keyRevealed, ApiKeyBox.Password, ApiKeyPlainBox.Text);
-        ApiKeyBox.Password = revealed ? string.Empty : value;
-        ApiKeyPlainBox.Text = revealed ? value : string.Empty;
+        _movingKey = true;
+        try
+        {
+            ApiKeyBox.Password = revealed ? string.Empty : value;
+            ApiKeyPlainBox.Text = revealed ? value : string.Empty;
+        }
+        finally { _movingKey = false; }
         _keyRevealed = revealed;
         ApiKeyBox.Visibility = revealed ? Visibility.Collapsed : Visibility.Visible;
         ApiKeyPlainBox.Visibility = revealed ? Visibility.Visible : Visibility.Collapsed;
