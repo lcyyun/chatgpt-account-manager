@@ -212,6 +212,45 @@ public sealed class UxRedesignViewModelTests
                     rootList.UpdateLayout();
                 }
 
+                // 切换浅色主题验证主按钮前景保持 AccentTextBrush（纯白）且无绑定异常
+                var dicts = Application.Current!.Resources.MergedDictionaries;
+                dicts.Clear();
+                dicts.Add(new ResourceDictionary
+                {
+                    Source = new Uri("/ChatGptAccountManager;component/Themes/Light.xaml", UriKind.Relative)
+                });
+                var primaryBtn = new System.Windows.Controls.Button
+                {
+                    Style = (Style)Application.Current.FindResource("PrimaryButton"),
+                    Content = new System.Windows.Controls.TextBlock { Text = "添加账号" }
+                };
+                primaryBtn.ApplyTemplate();
+                primaryBtn.Measure(new Size(140, 40));
+                var fg = primaryBtn.Foreground as System.Windows.Media.SolidColorBrush;
+                var accentText = Application.Current.FindResource("AccentTextBrush") as System.Windows.Media.SolidColorBrush;
+                Assert.NotNull(fg);
+                Assert.NotNull(accentText);
+                Assert.Equal(accentText!.Color, fg!.Color);
+
+                // 验证嵌套 TextBlock 没有被隐式样式覆盖成深色
+                var innerText = (System.Windows.Controls.TextBlock)primaryBtn.Content;
+                Assert.Equal(accentText.Color, ((System.Windows.Media.SolidColorBrush)innerText.Foreground).Color);
+
+                vm.IsCompactListView = false;
+                if (window.Content is FrameworkElement rootLightCard)
+                {
+                    rootLightCard.Measure(new Size(1320, 820));
+                    rootLightCard.Arrange(new Rect(0, 0, 1320, 820));
+                    rootLightCard.UpdateLayout();
+                }
+                vm.IsCompactListView = true;
+                if (window.Content is FrameworkElement rootLightList)
+                {
+                    rootLightList.Measure(new Size(1320, 820));
+                    rootLightList.Arrange(new Rect(0, 0, 1320, 820));
+                    rootLightList.UpdateLayout();
+                }
+
                 // 验证 ProviderPage 完整实例化并完成布局
                 var page = new ProviderPage(provFake.CreateProxy());
                 page.Measure(new Size(1260, 700));

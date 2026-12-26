@@ -378,12 +378,13 @@
                     Background="{DynamicResource SurfaceBrush}">
                 <Grid>
                     <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="2.2*"/>
-                        <ColumnDefinition Width="90"/>
-                        <ColumnDefinition Width="150"/>
-                        <ColumnDefinition Width="150"/>
-                        <ColumnDefinition Width="155"/>
-                        <ColumnDefinition Width="205"/>
+                        <ColumnDefinition Width="1.8*"/>
+                        <ColumnDefinition Width="156"/>
+                        <ColumnDefinition Width="74"/>
+                        <ColumnDefinition Width="124"/>
+                        <ColumnDefinition Width="124"/>
+                        <ColumnDefinition Width="148"/>
+                        <ColumnDefinition Width="188"/>
                     </Grid.ColumnDefinitions>
                     <StackPanel Grid.Column="0" VerticalAlignment="Center" Margin="0,0,10,0">
                         <Button Command="{Binding CopyEmailCommand}" Style="{StaticResource FlatFieldButton}" Padding="0,1" MinHeight="20" ToolTip="单击复制邮箱">
@@ -391,24 +392,48 @@
                         </Button>
                         <TextBlock Text="{Binding Note}" Style="{StaticResource MutedText}" FontSize="11" TextTrimming="CharacterEllipsis"/>
                     </StackPanel>
-                    <Border Grid.Column="1" Style="{StaticResource Chip}" VerticalAlignment="Center" HorizontalAlignment="Left">
+                    <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,6,0">
+                        <Button Command="{Binding CopyPasswordCommand}" Style="{StaticResource ModernButton}" MinHeight="28" Padding="8,3" Margin="0,0,4,0" ToolTip="单击复制密码">
+                            <Grid>
+                                <TextBlock Text="{Binding PasswordMask}" FontFamily="Consolas" FontSize="12" MaxWidth="104" TextTrimming="CharacterEllipsis"
+                                           Visibility="{Binding IsPasswordVisible, Converter={StaticResource BoolToVisibility}, ConverterParameter=Invert}"/>
+                                <TextBlock Text="{Binding Password}" FontFamily="Consolas" FontSize="12" MaxWidth="104" TextTrimming="CharacterEllipsis"
+                                           Visibility="{Binding IsPasswordVisible, Converter={StaticResource BoolToVisibility}}"/>
+                            </Grid>
+                        </Button>
+                        <Button Command="{Binding TogglePasswordCommand}" Style="{StaticResource CompactIconButton}" ToolTip="显示 / 隐藏密码">
+                            <Path Fill="{DynamicResource MutedBrush}" Stretch="Uniform" Width="12" Height="12">
+                                <Path.Style>
+                                    <Style TargetType="Path">
+                                        <Setter Property="Data" Value="{StaticResource IconEye}"/>
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding IsPasswordVisible}" Value="True">
+                                                <Setter Property="Data" Value="{StaticResource IconEyeOff}"/>
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </Path.Style>
+                            </Path>
+                        </Button>
+                    </StackPanel>
+                    <Border Grid.Column="2" Style="{StaticResource Chip}" VerticalAlignment="Center" HorizontalAlignment="Left">
                         <TextBlock Text="{Binding PlanDisplayName}" Foreground="{DynamicResource AccentBrush}" FontSize="11" FontWeight="SemiBold"/>
                     </Border>
-                    <StackPanel Grid.Column="2" VerticalAlignment="Center" Margin="0,0,12,0">
+                    <StackPanel Grid.Column="3" VerticalAlignment="Center" Margin="0,0,10,0">
                         <StackPanel Visibility="{Binding HasPrimaryUsage, Converter={StaticResource BoolToVisibility}}">
                             <TextBlock Text="{Binding PrimaryRemaining, StringFormat=剩 {0:0}%}" FontSize="11" FontFamily="Consolas"/>
                             <ProgressBar Maximum="100" Value="{Binding PrimaryRemaining, Mode=OneWay}" Height="5" Style="{StaticResource ModernProgressBar}" Margin="0,3,0,0"/>
                         </StackPanel>
                         <TextBlock Text="—" Style="{StaticResource MutedText}" Visibility="{Binding HasPrimaryUsage, Converter={StaticResource BoolToVisibility}, ConverterParameter=Invert}"/>
                     </StackPanel>
-                    <StackPanel Grid.Column="3" VerticalAlignment="Center" Margin="0,0,12,0">
+                    <StackPanel Grid.Column="4" VerticalAlignment="Center" Margin="0,0,10,0">
                         <StackPanel Visibility="{Binding HasSecondaryUsage, Converter={StaticResource BoolToVisibility}}">
                             <TextBlock Text="{Binding SecondaryRemaining, StringFormat=剩 {0:0}%}" FontSize="11" FontFamily="Consolas"/>
                             <ProgressBar Maximum="100" Value="{Binding SecondaryRemaining, Mode=OneWay}" Height="5" Foreground="{DynamicResource CyanBrush}" Style="{StaticResource ModernProgressBar}" Margin="0,3,0,0"/>
                         </StackPanel>
                         <TextBlock Text="—" Style="{StaticResource MutedText}" Visibility="{Binding HasSecondaryUsage, Converter={StaticResource BoolToVisibility}, ConverterParameter=Invert}"/>
                     </StackPanel>
-                    <StackPanel Grid.Column="4" Orientation="Horizontal" VerticalAlignment="Center">
+                    <StackPanel Grid.Column="5" Orientation="Horizontal" VerticalAlignment="Center">
                         <Button Command="{Binding CopyCodeCommand}" Style="{StaticResource ModernButton}" MinHeight="28" Padding="9,3" Margin="0,0,4,0" ToolTip="单击复制验证码">
                             <StackPanel Orientation="Horizontal">
                                 <TextBlock Text="{Binding TotpDisplay}" FontFamily="Consolas" FontWeight="SemiBold" FontSize="12"/>
@@ -417,10 +442,21 @@
                             </StackPanel>
                         </Button>
                         <Button Command="{Binding ToggleCodeCommand}" Style="{StaticResource CompactIconButton}" ToolTip="显示 / 隐藏验证码">
-                            <Path Data="{StaticResource IconEye}" Fill="{DynamicResource MutedBrush}" Stretch="Uniform" Width="12" Height="12"/>
+                            <Path Fill="{DynamicResource MutedBrush}" Stretch="Uniform" Width="12" Height="12">
+                                <Path.Style>
+                                    <Style TargetType="Path">
+                                        <Setter Property="Data" Value="{StaticResource IconEye}"/>
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding IsCodeVisible}" Value="True">
+                                                <Setter Property="Data" Value="{StaticResource IconEyeOff}"/>
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </Path.Style>
+                            </Path>
                         </Button>
                     </StackPanel>
-                    <StackPanel Grid.Column="5" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
+                    <StackPanel Grid.Column="6" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
                         <Button Content="恢复有效" Command="{Binding ToggleInvalidCommand}" Style="{StaticResource CardAction}" MinHeight="28" Padding="8,3"
                                 Visibility="{Binding IsInvalid, Converter={StaticResource BoolToVisibility}}"/>
                         <Button Content="授权登录" Command="{Binding AuthorizeCommand}" Style="{StaticResource CardPrimaryAction}" MinHeight="28" Padding="9,3"
@@ -599,6 +635,7 @@
                     <Popup x:Name="KeepAlivePopup" PlacementTarget="{Binding ElementName=KeepAliveButton}"
                            Placement="Bottom" StaysOpen="False" AllowsTransparency="True">
                         <Border Background="{DynamicResource SurfaceBrush}" BorderBrush="{DynamicResource BorderBrush}"
+                                TextElement.Foreground="{DynamicResource TextBrush}"
                                 BorderThickness="1" CornerRadius="8" Padding="14" Width="260" Margin="0,4,0,0">
                             <StackPanel>
                                 <DockPanel>
@@ -699,19 +736,21 @@
                                     BorderThickness="0,0,0,1" Padding="12,8" CornerRadius="8,8,0,0">
                                 <Grid>
                                     <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="2.2*"/>
-                                        <ColumnDefinition Width="90"/>
-                                        <ColumnDefinition Width="150"/>
-                                        <ColumnDefinition Width="150"/>
-                                        <ColumnDefinition Width="155"/>
-                                        <ColumnDefinition Width="205"/>
+                                        <ColumnDefinition Width="1.8*"/>
+                                        <ColumnDefinition Width="156"/>
+                                        <ColumnDefinition Width="74"/>
+                                        <ColumnDefinition Width="124"/>
+                                        <ColumnDefinition Width="124"/>
+                                        <ColumnDefinition Width="148"/>
+                                        <ColumnDefinition Width="188"/>
                                     </Grid.ColumnDefinitions>
                                     <TextBlock Grid.Column="0" Text="账号 / 备注" Style="{StaticResource SectionLabel}" FontSize="11"/>
-                                    <TextBlock Grid.Column="1" Text="套餐" Style="{StaticResource SectionLabel}" FontSize="11"/>
-                                    <TextBlock Grid.Column="2" Text="5h 余量" Style="{StaticResource SectionLabel}" FontSize="11"/>
-                                    <TextBlock Grid.Column="3" Text="每周余量" Style="{StaticResource SectionLabel}" FontSize="11"/>
-                                    <TextBlock Grid.Column="4" Text="验证码（点击复制）" Style="{StaticResource SectionLabel}" FontSize="11"/>
-                                    <TextBlock Grid.Column="5" Text="操作" Style="{StaticResource SectionLabel}" FontSize="11" HorizontalAlignment="Right"/>
+                                    <TextBlock Grid.Column="1" Text="密码（点击复制）" Style="{StaticResource SectionLabel}" FontSize="11"/>
+                                    <TextBlock Grid.Column="2" Text="套餐" Style="{StaticResource SectionLabel}" FontSize="11"/>
+                                    <TextBlock Grid.Column="3" Text="5h 余量" Style="{StaticResource SectionLabel}" FontSize="11"/>
+                                    <TextBlock Grid.Column="4" Text="每周余量" Style="{StaticResource SectionLabel}" FontSize="11"/>
+                                    <TextBlock Grid.Column="5" Text="验证码（点击复制）" Style="{StaticResource SectionLabel}" FontSize="11"/>
+                                    <TextBlock Grid.Column="6" Text="操作" Style="{StaticResource SectionLabel}" FontSize="11" HorizontalAlignment="Right"/>
                                 </Grid>
                             </Border>
                             <ItemsControl ItemsSource="{Binding AccountsView}" ItemTemplate="{StaticResource AccountListRowTemplate}"/>
