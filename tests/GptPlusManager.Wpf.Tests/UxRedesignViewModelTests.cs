@@ -1,4 +1,6 @@
 using System.Reflection;
+using System.Windows;
+using System.Windows.Threading;
 using GptPlusManager.Core.Codex;
 using GptPlusManager.Core.Services;
 using GptPlusManager.Wpf.Infrastructure;
@@ -158,6 +160,79 @@ public sealed class UxRedesignViewModelTests
         Assert.Equal(80, vm.Accounts[0].PrimaryRemaining);
     }
 
+    [Fact]
+    public void MainWindow_And_ProviderPage_TemplatesRenderWithoutBindingErrors()
+    {
+        Exception? failure = null;
+        var thread = new Thread(() =>
+        {
+            try
+            {
+                if (Application.Current is null)
+                {
+                    var app = new App();
+                    app.InitializeComponent();
+                }
+
+                var accFake = new FakeAccountService
+                {
+                    Accounts =
+                    [
+                        Snapshot("cur@example.test", isAuthorized: true, isCurrentCodex: true, hasPrimary: true, primaryUsed: 18, hasSecondary: true, secondaryUsed: 36, plan: "Plus", resetCredits: 1),
+                        Snapshot("alt@example.test", isAuthorized: true, hasPrimary: true, primaryUsed: 0, hasSecondary: true, secondaryUsed: 9, plan: "Pro"),
+                        Snapshot("new@example.test"),
+                        Snapshot("bad@example.test", isInvalid: true, plan: "Free")
+                    ]
+                };
+                var provFake = new FakeProviderService { Mode = CodexRoutingMode.Official };
+                using var vm = new MainViewModel(accFake.CreateProxy(), provFake.CreateProxy(), new NoOpUiService());
+                vm.InitializeCommand.ExecuteAsync(null).GetAwaiter().GetResult();
+
+                // 验证卡片视图与紧凑列表视图都能完整实例化并完成布局（捕获 ProgressBar TwoWay 等 XAML 崩溃）
+                var window = new MainWindow();
+                var oldVm = window.DataContext as IDisposable;
+                window.DataContext = vm;
+                oldVm?.Dispose();
+                window.Width = 1320;
+                window.Height = 820;
+
+                vm.IsCompactListView = false;
+                if (window.Content is FrameworkElement rootCard)
+                {
+                    rootCard.Measure(new Size(1320, 820));
+                    rootCard.Arrange(new Rect(0, 0, 1320, 820));
+                    rootCard.UpdateLayout();
+                }
+
+                vm.IsCompactListView = true;
+                if (window.Content is FrameworkElement rootList)
+                {
+                    rootList.Measure(new Size(1320, 820));
+                    rootList.Arrange(new Rect(0, 0, 1320, 820));
+                    rootList.UpdateLayout();
+                }
+
+                // 验证 ProviderPage 完整实例化并完成布局
+                var page = new ProviderPage(provFake.CreateProxy());
+                page.Measure(new Size(1260, 700));
+                page.Arrange(new Rect(0, 0, 1260, 700));
+                page.UpdateLayout();
+
+                window.Close();
+                Dispatcher.CurrentDispatcher.InvokeShutdown();
+            }
+            catch (Exception ex)
+            {
+                failure = ex;
+            }
+        });
+        thread.SetApartmentState(ApartmentState.STA);
+        thread.Start();
+        thread.Join();
+
+        Assert.Null(failure);
+    }
+
     private sealed class NoOpUiService : IUiService
     {
         public void CopyText(string text) { }
@@ -250,6 +325,8 @@ public sealed class UxRedesignViewModelTests
 
         protected override object? Invoke(MethodInfo? targetMethod, object?[]? args) => targetMethod?.Name switch
         {
+            "get_" + nameof(IProviderManagerService.ConfigPath) => Path.Combine(Path.GetTempPath(), "config.toml"),
+            "get_" + nameof(IProviderManagerService.CatalogDirectory) => Path.GetTempPath(),
             nameof(IProviderManagerService.GetStatusAsync) => Task.FromResult(new CodexConfigSnapshot { Mode = Owner.Mode }),
             nameof(IProviderManagerService.ApplyOfficialAsync) => Owner.HandleApplyOfficial(),
             nameof(IDisposable.Dispose) => null,
