@@ -16,6 +16,7 @@ public sealed class AccountRecord
     private string _usagePlan = string.Empty;
     private string _subscriptionUntil = string.Empty;
     private string _codexSwitchedAt = string.Empty;
+    private string _status = string.Empty;
     private string _createdAt = DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss");
 
     public string Email { get => _email; set => _email = value ?? string.Empty; }
@@ -36,8 +37,18 @@ public sealed class AccountRecord
     public double SubscriptionUntilUnix { get; set; }
     public int ResetCreditsAvailable { get; set; }
     public bool IsInvalid { get; set; }
+    public string Status { get => _status; set => _status = value ?? string.Empty; }
     public string CodexSwitchedAt { get => _codexSwitchedAt; set => _codexSwitchedAt = value ?? string.Empty; }
     public string CreatedAt { get => _createdAt; set => _createdAt = value ?? string.Empty; }
+
+    [JsonIgnore]
+    public AccountStatus EffectiveStatus => AccountStatusCodec.Resolve(Status, IsInvalid);
+
+    public void SetStatus(AccountStatus status)
+    {
+        Status = AccountStatusCodec.ToStorageValue(status);
+        IsInvalid = AccountStatusCodec.IsAbnormal(status);
+    }
 
     [JsonIgnore]
     public string DisplayLine => string.IsNullOrEmpty(Secret)
@@ -61,6 +72,7 @@ public sealed class AccountRecord
         UsagePlan = UsagePlan;
         SubscriptionUntil = SubscriptionUntil;
         CodexSwitchedAt = CodexSwitchedAt;
+        Status = Status;
         CreatedAt = CreatedAt;
     }
 }

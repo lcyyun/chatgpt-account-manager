@@ -1,3 +1,4 @@
+using GptPlusManager.Core.Models;
 using GptPlusManager.Core.Services;
 
 namespace GptPlusManager.Core.Tests;
@@ -55,6 +56,30 @@ public sealed class PlanOrderingTests
         Assert.Equal(1, AccountOrdering.PlanSortKey(isInvalid: false, null));
         // 无效永远沉底，即便它有订阅
         Assert.Equal(2, AccountOrdering.PlanSortKey(isInvalid: true, "plus"));
+    }
+
+    [Fact]
+    public void PlanSortKey_StatusAwarePriority()
+    {
+        Assert.Equal(0, AccountOrdering.PlanSortKey(AccountStatus.Active, "plus"));
+        Assert.Equal(1, AccountOrdering.PlanSortKey(AccountStatus.Active, "free"));
+        Assert.Equal(2, AccountOrdering.PlanSortKey(AccountStatus.Unauthorized401, "plus"));
+        Assert.Equal(3, AccountOrdering.PlanSortKey(AccountStatus.Expired, "plus"));
+        Assert.Equal(4, AccountOrdering.PlanSortKey(AccountStatus.Banned, "plus"));
+        Assert.Equal(5, AccountOrdering.PlanSortKey(AccountStatus.Invalid, "plus"));
+    }
+
+    [Theory]
+    [InlineData(null, false, AccountStatus.Active)]
+    [InlineData("", true, AccountStatus.Invalid)]
+    [InlineData("401", true, AccountStatus.Unauthorized401)]
+    [InlineData("expired", true, AccountStatus.Expired)]
+    [InlineData("banned", true, AccountStatus.Banned)]
+    [InlineData("invalid", true, AccountStatus.Invalid)]
+    [InlineData("active", false, AccountStatus.Active)]
+    public void AccountStatusCodec_ResolvesLegacyAndNewValues(string? raw, bool isInvalid, AccountStatus expected)
+    {
+        Assert.Equal(expected, AccountStatusCodec.Resolve(raw, isInvalid));
     }
 
     /// <summary>

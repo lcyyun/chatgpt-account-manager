@@ -98,9 +98,14 @@ public sealed class UsageClient
             var body = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
             if (!response.IsSuccessStatusCode)
             {
+                var isDeactivated = !string.IsNullOrEmpty(body) &&
+                    (body.Contains("account_deactivated", StringComparison.OrdinalIgnoreCase) ||
+                     body.Contains("account_suspended", StringComparison.OrdinalIgnoreCase));
                 return OperationResult<UsageSnapshot>.Failure(
-                    $"Usage request failed with HTTP {(int)response.StatusCode}.",
-                    "usage_request_failed",
+                    isDeactivated
+                        ? $"Account deactivated (HTTP {(int)response.StatusCode})."
+                        : $"Usage request failed with HTTP {(int)response.StatusCode}.",
+                    isDeactivated ? "account_deactivated" : "usage_request_failed",
                     response.StatusCode);
             }
 

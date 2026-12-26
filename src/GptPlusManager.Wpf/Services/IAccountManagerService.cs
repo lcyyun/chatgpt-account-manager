@@ -1,6 +1,13 @@
+using GptPlusManager.Core.Models;
 using GptPlusManager.Core.Services;
 
 namespace GptPlusManager.Wpf.Services;
+
+public sealed class AccountStatusAutoUpdatedException(AccountStatus newStatus, string message)
+    : InvalidOperationException(message)
+{
+    public AccountStatus NewStatus { get; } = newStatus;
+}
 
 public interface IAccountAuthorizationSession : IDisposable
 {
@@ -23,6 +30,7 @@ public interface IAccountManagerService : IDisposable
     Task<ResetCreditUiResult> ConsumeResetCreditAsync(Guid accountId, CancellationToken cancellationToken = default);
     Task SwitchCodexAsync(Guid accountId, CancellationToken cancellationToken = default);
     Task<AccountSnapshot> SetInvalidAsync(Guid accountId, bool isInvalid, CancellationToken cancellationToken = default);
+    Task<AccountSnapshot> SetStatusAsync(Guid accountId, AccountStatus status, CancellationToken cancellationToken = default);
 
     /// <summary>导出文件名所在的目录，界面上直接展示给用户。</summary>
     string ExportsDirectory { get; }
@@ -72,7 +80,8 @@ public sealed record AccountSnapshot(
     DateTimeOffset? PrimaryResetsAt,
     DateTimeOffset? SecondaryResetsAt,
     int ResetCreditsAvailable,
-    string UsageCheckedAt);
+    string UsageCheckedAt,
+    AccountStatus Status = AccountStatus.Active);
 
 public sealed record AuthResult(bool IsAuthorized, bool IsInvalid, string StatusText, bool IsCurrentCodex);
 
@@ -88,7 +97,8 @@ public sealed record UsageSnapshot(
     DateTimeOffset? SecondaryResetsAt,
     DateTimeOffset? SubscriptionUntil,
     int ResetCreditsAvailable,
-    bool IsInvalid);
+    bool IsInvalid,
+    AccountStatus Status = AccountStatus.Active);
 
 public sealed record ResetCreditUiResult(string Code, int WindowsReset, int AvailableCredits, string Message);
 

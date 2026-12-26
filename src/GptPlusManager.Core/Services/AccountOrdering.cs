@@ -1,3 +1,5 @@
+using GptPlusManager.Core.Models;
+
 namespace GptPlusManager.Core.Services;
 
 public static class AccountOrdering
@@ -33,6 +35,20 @@ public static class AccountOrdering
     /// </summary>
     public static int PlanSortKey(bool isInvalid, string? planName) =>
         isInvalid ? 2 : IsSubscribedPlan(planName) ? 0 : 1;
+
+    /// <summary>
+    /// 细粒度状态排序键：
+    /// 有效订阅 0，有效 Free/未知 1，401（便于一键重新授权）2，过期 3，封号 4，无效 5。
+    /// </summary>
+    public static int PlanSortKey(AccountStatus status, string? planName) => status switch
+    {
+        AccountStatus.Active => IsSubscribedPlan(planName) ? 0 : 1,
+        AccountStatus.Unauthorized401 => 2,
+        AccountStatus.Expired => 3,
+        AccountStatus.Banned => 4,
+        AccountStatus.Invalid => 5,
+        _ => 1
+    };
 
     /// <summary>
     /// 按键稳定排序（同键保持原有相对顺序）。LINQ 的 OrderBy 本身就是稳定排序，

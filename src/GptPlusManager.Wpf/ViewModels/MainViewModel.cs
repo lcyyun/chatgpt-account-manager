@@ -7,6 +7,7 @@ using System.Windows.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using GptPlusManager.Core.Codex;
+using GptPlusManager.Core.Models;
 using GptPlusManager.Core.Network;
 using GptPlusManager.Core.Services;
 using GptPlusManager.Wpf.Infrastructure;
@@ -59,6 +60,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
 
     [ObservableProperty] private string _searchText = string.Empty;
     [ObservableProperty] private string _selectedPlanFilter = PlanFilterAll;
+    [ObservableProperty] private string _selectedStatusFilter = StatusFilterAll;
     [ObservableProperty] private bool _isBusy;
     [ObservableProperty] private bool _isQueryingAll;
     [ObservableProperty] private double _queryAllProgress;
@@ -116,12 +118,34 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
 
     public bool CanReorder => string.IsNullOrWhiteSpace(SearchText)
         && SelectedPlanFilter == PlanFilterAll
+        && SelectedStatusFilter == StatusFilterAll
         && !IsCompactListView
         && !IsBusy
         && !IsQueryingAll
         && !IsSavingOrder;
     public int VisibleAccountCount => AccountsView.Cast<object>().Count();
     public int InvalidAccountCount => Accounts.Count(x => x.IsInvalid);
+
+    public string AccountCountsSummary
+    {
+        get
+        {
+            var parts = new List<string>
+            {
+                $"可见 {VisibleAccountCount}",
+                $"有效 {Accounts.Count(x => x.Status == AccountStatus.Active)}"
+            };
+            var count401 = Accounts.Count(x => x.Status == AccountStatus.Unauthorized401);
+            var countExpired = Accounts.Count(x => x.Status == AccountStatus.Expired);
+            var countBanned = Accounts.Count(x => x.Status == AccountStatus.Banned);
+            var countInvalid = Accounts.Count(x => x.Status == AccountStatus.Invalid);
+            if (count401 > 0) parts.Add($"401 {count401}");
+            if (countExpired > 0) parts.Add($"过期 {countExpired}");
+            if (countBanned > 0) parts.Add($"封号 {countBanned}");
+            if (countInvalid > 0) parts.Add($"无效 {countInvalid}");
+            return string.Join(" · ", parts);
+        }
+    }
     public string KeepAliveText => !_service.KeepAlive.Enabled ? "保活：关" :
         _service.KeepAlive.IsRunning ? "保活中" : $"保活 · {_service.KeepAlive.IntervalHours:0.##}h";
     public string KeepAliveHint
@@ -137,13 +161,24 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
 
     public const string PlanFilterAll = "全部";
     public const string PlanFilterUnknown = "未知";
+    public const string StatusFilterAll = "全部状态";
 
     /// <summary>套餐筛选的可选项。匹配规则：包含（忽略大小写）；「未知」= 套餐名为空（从未查过用量）。</summary>
     public IReadOnlyList<string> PlanFilterOptions { get; } = [PlanFilterAll, "Plus", "Pro", "Free", PlanFilterUnknown];
 
+    /// <summary>账号状态筛选可选项。</summary>
+    public IReadOnlyList<string> StatusFilterOptions { get; } = [StatusFilterAll, "有效", "401", "过期", "封号", "无效"];
+
     partial void OnSelectedPlanFilterChanged(string value)
     {
         // 筛选与搜索一样，都会让可见集合与持久化顺序脱节，拖拽必须禁用。
+        AccountsView.Refresh();
+        NotifyCounts();
+        OnPropertyChanged(nameof(CanReorder));
+    }
+
+    partial void OnSelectedStatusFilterChanged(string value)
+    {
         AccountsView.Refresh();
         NotifyCounts();
         OnPropertyChanged(nameof(CanReorder));
@@ -468,7 +503,9 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
                 StatusText = $"正在查询用量 {done}/{targets.Length}（非阻塞，可继续复制与搜索）";
             }
             StatusText = $"用量已刷新 · {targets.Length - failed} 成功" + (failed > 0 ? $" · {failed} 失败" : string.Empty);
+            NotifyCounts();
             NotifyRoutingStatus();
+            SmartSwitchCommand.NotifyCanExecuteChanged();
             ShowToast(StatusText, failed > 0);
         }
         finally
@@ -682,6 +719,20 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             if (!matches) return false;
         }
 
+        if (SelectedStatusFilter != StatusFilterAll)
+        {
+            var statusMatches = SelectedStatusFilter switch
+            {
+                "有效" => a.Status == AccountStatus.Active,
+                "401" => a.Status == AccountStatus.Unauthorized401,
+                "过期" => a.Status == AccountStatus.Expired,
+                "封号" => a.Status == AccountStatus.Banned,
+                "无效" => a.Status == AccountStatus.Invalid,
+                _ => true
+            };
+            if (!statusMatches) return false;
+        }
+
         return string.IsNullOrWhiteSpace(SearchText)
             || a.Email.Contains(SearchText, StringComparison.OrdinalIgnoreCase)
             || a.Note.Contains(SearchText, StringComparison.OrdinalIgnoreCase)
@@ -712,7 +763,11 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
 
     private void NotifyCounts()
     {
-        OnPropertyChanged(nameof(CanReorder)); OnPropertyChanged(nameof(VisibleAccountCount)); OnPropertyChanged(nameof(InvalidAccountCount));
+        OnPropertyChanged(nameof(CanReorder));
+        OnPropertyChanged(nameof(VisibleAccountCount));
+        OnPropertyChanged(nameof(InvalidAccountCount));
+        OnPropertyChanged(nameof(AccountCountsSummary));
+        SmartSwitchCommand.NotifyCanExecuteChanged();
     }
 
     private async Task PreviewProviderAsync()

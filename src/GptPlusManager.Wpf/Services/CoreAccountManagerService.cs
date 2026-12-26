@@ -1,4 +1,5 @@
 using System.IO;
+using System.Net;
 using System.Net.Http;
 using System.Security.Cryptography;
 using System.Text;
@@ -92,7 +93,8 @@ public sealed class CoreAccountManagerService : IAccountManagerService
             if (!sameEmail) EnsureUniqueEmail(request.Email);
 
             // 令牌文件名区分邮箱大小写。仅改大小写时保留原拼写，换邮箱时清空旧身份的缓存。
-            var edited = sameEmail ? original.Copy() : new AccountRecord { CreatedAt = original.CreatedAt, IsInvalid = original.IsInvalid };
+            var edited = sameEmail ? original.Copy() : new AccountRecord { CreatedAt = original.CreatedAt };
+            if (!sameEmail) edited.SetStatus(original.EffectiveStatus);
             ApplyEdit(edited, sameEmail ? request with { Email = original.Email } : request);
             var snapshot = ToSnapshot(edited, await _codex.GetCurrentEmailAsync(cancellationToken));
             await CommitAsync(_records.Select(x => x == original ? edited : x).ToList(), cancellationToken);
@@ -155,7 +157,7 @@ public sealed class CoreAccountManagerService : IAccountManagerService
         }
 
         await _auth.SaveTokensAsync(record.Email, token).ConfigureAwait(false);
-        await ChangeAsync(StableId(record), x => x.IsInvalid = false, CancellationToken.None).ConfigureAwait(false);
+        await ChangeAsync(StableId(record), x => x.SetStatus(AccountStatus.Active), CancellationToken.None).ConfigureAwait(false);
         return new AuthResult(
             true,
             false,
@@ -166,10 +168,44 @@ public sealed class CoreAccountManagerService : IAccountManagerService
     public async Task<UsageSnapshot> QueryUsageAsync(Guid accountId, CancellationToken cancellationToken = default)
     {
         var record = Get(accountId);
+        var previousPlan = record.UsagePlan;
+        var previousStatus = record.EffectiveStatus;
         var result = await _usage.GetUsageAsync(record, cancellationToken);
-        if (!result.Succeeded) throw new InvalidOperationException(Localize(result));
-        var updated = await ChangeAsync(accountId, result.Value!.ApplyTo, cancellationToken);
-        return ToUiUsage(updated, result.Value);
+        if (!result.Succeeded)
+        {
+            var detected = DetectFailureStatus(result);
+            if (detected.HasValue)
+            {
+                await ChangeAsync(accountId, x => x.SetStatus(detected.Value), cancellationToken);
+                throw new AccountStatusAutoUpdatedException(detected.Value, FormatAutoStatusMessage(detected.Value));
+            }
+            throw new InvalidOperationException(Localize(result));
+        }
+
+        var snapshot = result.Value!;
+        var updated = await ChangeAsync(accountId, x =>
+        {
+            snapshot.ApplyTo(x);
+            var isExpiredByDate = snapshot.SubscriptionUntil.HasValue && snapshot.SubscriptionUntil.Value < DateTimeOffset.Now;
+            var downgradedFromPaid = AccountOrdering.IsSubscribedPlan(previousPlan)
+                && string.Equals(snapshot.PlanType?.Trim(), "free", StringComparison.OrdinalIgnoreCase);
+
+            if (isExpiredByDate || downgradedFromPaid)
+            {
+                x.SetStatus(AccountStatus.Expired);
+            }
+            else if (previousStatus == AccountStatus.Unauthorized401)
+            {
+                x.SetStatus(AccountStatus.Active);
+            }
+            else if (previousStatus == AccountStatus.Expired
+                     && AccountOrdering.IsSubscribedPlan(snapshot.PlanType)
+                     && (!snapshot.SubscriptionUntil.HasValue || snapshot.SubscriptionUntil.Value >= DateTimeOffset.Now))
+            {
+                x.SetStatus(AccountStatus.Active);
+            }
+        }, cancellationToken);
+        return ToUiUsage(updated, snapshot);
     }
 
     public async Task<ResetCreditUiResult> ConsumeResetCreditAsync(Guid accountId, CancellationToken cancellationToken = default)
@@ -188,7 +224,16 @@ public sealed class CoreAccountManagerService : IAccountManagerService
     {
         var record = Get(accountId);
         var tokenResult = await _auth.GetValidTokensAsync(record, cancellationToken: cancellationToken);
-        if (!tokenResult.Succeeded) throw new InvalidOperationException(Localize(tokenResult));
+        if (!tokenResult.Succeeded)
+        {
+            var detected = DetectFailureStatus(tokenResult);
+            if (detected.HasValue)
+            {
+                await ChangeAsync(accountId, x => x.SetStatus(detected.Value), cancellationToken);
+                throw new AccountStatusAutoUpdatedException(detected.Value, FormatAutoStatusMessage(detected.Value));
+            }
+            throw new InvalidOperationException(Localize(tokenResult));
+        }
         await _gate.WaitAsync(cancellationToken);
         try
         {
@@ -206,10 +251,13 @@ public sealed class CoreAccountManagerService : IAccountManagerService
         finally { _gate.Release(); }
     }
 
-    public async Task<AccountSnapshot> SetInvalidAsync(Guid accountId, bool isInvalid, CancellationToken cancellationToken = default)
+    public Task<AccountSnapshot> SetInvalidAsync(Guid accountId, bool isInvalid, CancellationToken cancellationToken = default) =>
+        SetStatusAsync(accountId, isInvalid ? AccountStatus.Invalid : AccountStatus.Active, cancellationToken);
+
+    public async Task<AccountSnapshot> SetStatusAsync(Guid accountId, AccountStatus status, CancellationToken cancellationToken = default)
     {
         var currentEmail = await _codex.GetCurrentEmailAsync(cancellationToken);
-        var record = await ChangeAsync(accountId, x => x.IsInvalid = isInvalid, cancellationToken);
+        var record = await ChangeAsync(accountId, x => x.SetStatus(status), cancellationToken);
         return ToSnapshot(record, currentEmail);
     }
 
@@ -353,17 +401,49 @@ public sealed class CoreAccountManagerService : IAccountManagerService
 
     private AccountSnapshot ToSnapshot(AccountRecord x, string? currentEmail) => new(
         StableId(x), x.Email, x.Password, x.Secret, ParseDate(x.PurchasedAt), x.Note, x.UsagePlan,
-        FromUnix(x.SubscriptionUntilUnix), _tokens.Exists(x.Email), x.IsInvalid,
+        FromUnix(x.SubscriptionUntilUnix), _tokens.Exists(x.Email), AccountStatusCodec.IsAbnormal(x.EffectiveStatus),
         string.Equals(x.Email, currentEmail, StringComparison.OrdinalIgnoreCase),
         x.UsageP1 >= 0, x.UsageP2 >= 0,
         Positive(x.UsageP1), Positive(x.UsageP2), x.UsageP1Desc, x.UsageP2Desc,
-        FromUnix(x.UsageP1ResetAt), FromUnix(x.UsageP2ResetAt), x.ResetCreditsAvailable, x.UsageCheckedAt);
+        FromUnix(x.UsageP1ResetAt), FromUnix(x.UsageP2ResetAt), x.ResetCreditsAvailable, x.UsageCheckedAt,
+        x.EffectiveStatus);
 
     private static UsageSnapshot ToUiUsage(AccountRecord account, CoreUsageSnapshot snapshot) => new(
         snapshot.PlanType, snapshot.Primary is not null, snapshot.Secondary is not null,
         Positive(account.UsageP1), Positive(account.UsageP2), account.UsageP1Desc,
         account.UsageP2Desc, FromUnix(account.UsageP1ResetAt), FromUnix(account.UsageP2ResetAt),
-        snapshot.SubscriptionUntil, account.ResetCreditsAvailable, account.IsInvalid);
+        snapshot.SubscriptionUntil, account.ResetCreditsAvailable, AccountStatusCodec.IsAbnormal(account.EffectiveStatus),
+        account.EffectiveStatus);
+
+    private static AccountStatus? DetectFailureStatus<T>(OperationResult<T> result)
+    {
+        var code = result.ErrorCode ?? string.Empty;
+        var message = result.Message ?? string.Empty;
+        if (code.Contains("account_deactivated", StringComparison.OrdinalIgnoreCase)
+            || code.Contains("account_suspended", StringComparison.OrdinalIgnoreCase)
+            || message.Contains("account_deactivated", StringComparison.OrdinalIgnoreCase)
+            || message.Contains("account_suspended", StringComparison.OrdinalIgnoreCase))
+        {
+            return AccountStatus.Banned;
+        }
+
+        if (result.StatusCode == HttpStatusCode.Unauthorized
+            || code.Equals("invalid_grant", StringComparison.OrdinalIgnoreCase)
+            || code.Equals("refresh_token_reused", StringComparison.OrdinalIgnoreCase)
+            || code.Equals("token_expired", StringComparison.OrdinalIgnoreCase))
+        {
+            return AccountStatus.Unauthorized401;
+        }
+
+        return null;
+    }
+
+    private static string FormatAutoStatusMessage(AccountStatus status) => status switch
+    {
+        AccountStatus.Banned => "账号已被封禁/停用，已自动标记为「封号」",
+        AccountStatus.Unauthorized401 => "接口返回 401 授权失效，已自动标记为「401」，请重新授权",
+        _ => "账号状态已更新"
+    };
 
     private static double Positive(double value) => value < 0 ? 0 : Math.Clamp(value, 0, 100);
     private static DateTimeOffset? FromUnix(double value) => value is > 1_000_000_000 and <= 253402300799 ? DateTimeOffset.FromUnixTimeSeconds((long)value).ToLocalTime() : null;

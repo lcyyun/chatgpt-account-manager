@@ -290,7 +290,13 @@
                                             <MenuItem Header="重新授权登录" Command="{Binding AuthorizeCommand}"/>
                                             <MenuItem Header="编辑账号" Command="{Binding EditCommand}"/>
                                             <MenuItem Header="{Binding CompactResetCreditLabel}" Command="{Binding ConsumeResetCommand}"/>
-                                            <MenuItem Header="{Binding InvalidButtonText}" Command="{Binding ToggleInvalidCommand}"/>
+                                            <Separator/>
+                                            <MenuItem Header="切换状态" IsEnabled="False"/>
+                                            <MenuItem Header="设为有效" Command="{Binding SetStatusCommand}" CommandParameter="Active"/>
+                                            <MenuItem Header="标记为 401（授权失效）" Command="{Binding SetStatusCommand}" CommandParameter="Unauthorized401"/>
+                                            <MenuItem Header="标记为过期" Command="{Binding SetStatusCommand}" CommandParameter="Expired"/>
+                                            <MenuItem Header="标记为封号" Command="{Binding SetStatusCommand}" CommandParameter="Banned"/>
+                                            <MenuItem Header="标记为无效" Command="{Binding SetStatusCommand}" CommandParameter="Invalid"/>
                                             <Separator/>
                                             <MenuItem Header="删除账号" Command="{Binding DeleteCommand}" Foreground="{DynamicResource DangerBrush}"/>
                                         </ContextMenu>
@@ -298,15 +304,21 @@
                                 </Button>
 
                                 <WrapPanel>
-                                    <!-- 无效账号 -->
-                                    <Button Content="恢复有效" Command="{Binding ToggleInvalidCommand}" Style="{StaticResource CardAction}"
-                                            Visibility="{Binding IsInvalid, Converter={StaticResource BoolToVisibility}}"/>
+                                    <!-- 封号 / 通用无效 -->
+                                    <Button Content="恢复有效" Command="{Binding SetStatusCommand}" CommandParameter="Active" Style="{StaticResource CardAction}"
+                                            Visibility="{Binding ShowHardInvalidActions, Converter={StaticResource BoolToVisibility}}"/>
                                     <Button Content="删除" Command="{Binding DeleteCommand}" Style="{StaticResource DangerButton}"
                                             MinHeight="32" MinWidth="58" Padding="11,5" FontSize="12" Margin="0,0,6,0"
-                                            Visibility="{Binding IsInvalid, Converter={StaticResource BoolToVisibility}}"/>
+                                            Visibility="{Binding ShowHardInvalidActions, Converter={StaticResource BoolToVisibility}}"/>
 
-                                    <!-- 未授权 -->
-                                    <Button Content="授权登录" Command="{Binding AuthorizeCommand}" Style="{StaticResource CardPrimaryAction}"
+                                    <!-- 过期 -->
+                                    <Button Content="查用量" Command="{Binding QueryUsageCommand}" Style="{StaticResource CardAction}"
+                                            Visibility="{Binding ShowExpiredActions, Converter={StaticResource BoolToVisibility}}"/>
+                                    <Button Content="设为有效" Command="{Binding SetStatusCommand}" CommandParameter="Active" Style="{StaticResource CardAmberAction}"
+                                            Visibility="{Binding ShowExpiredActions, Converter={StaticResource BoolToVisibility}}"/>
+
+                                    <!-- 未授权 / 401 -->
+                                    <Button Content="{Binding AuthorizeButtonLabel}" Command="{Binding AuthorizeCommand}" Style="{StaticResource CardPrimaryAction}"
                                             Visibility="{Binding ShowAuthorizePrimary, Converter={StaticResource BoolToVisibility}}"/>
                                     <Button Content="编辑" Command="{Binding EditCommand}" Style="{StaticResource CardAction}"
                                             Visibility="{Binding ShowAuthorizePrimary, Converter={StaticResource BoolToVisibility}}"/>
@@ -331,10 +343,10 @@
                     </Grid>
                 </Border>
 
-                <!-- 无效红框覆盖 -->
+                <!-- 封号 / 通用无效 红框覆盖（401 和 过期使用琥珀框，不盖红洗） -->
                 <Border BorderBrush="{DynamicResource DangerBrush}" BorderThickness="2" CornerRadius="8"
                         Background="{DynamicResource InvalidWashBrush}" IsHitTestVisible="False"
-                        Visibility="{Binding IsInvalid, Converter={StaticResource BoolToVisibility}}"/>
+                        Visibility="{Binding IsHardInvalid, Converter={StaticResource BoolToVisibility}}"/>
 
                 <!-- 授权中遮罩 -->
                 <Border Background="{DynamicResource SurfaceBrush}" BorderBrush="{DynamicResource AccentBrush}"
@@ -367,7 +379,13 @@
                     <Setter TargetName="StatusChip" Property="BorderBrush" Value="{DynamicResource GreenBrush}"/>
                     <Setter TargetName="StatusChipText" Property="Foreground" Value="{DynamicResource GreenBrush}"/>
                 </DataTrigger>
-                <DataTrigger Binding="{Binding IsInvalid}" Value="True">
+                <DataTrigger Binding="{Binding IsWarningStatus}" Value="True">
+                    <Setter TargetName="CardRoot" Property="BorderBrush" Value="{DynamicResource AmberBrush}"/>
+                    <Setter TargetName="StatusChip" Property="BorderBrush" Value="{DynamicResource AmberBrush}"/>
+                    <Setter TargetName="StatusChipText" Property="Foreground" Value="{DynamicResource AmberBrush}"/>
+                </DataTrigger>
+                <DataTrigger Binding="{Binding IsHardInvalid}" Value="True">
+                    <Setter TargetName="StatusChip" Property="BorderBrush" Value="{DynamicResource DangerBrush}"/>
                     <Setter TargetName="StatusChipText" Property="Foreground" Value="{DynamicResource DangerBrush}"/>
                 </DataTrigger>
             </DataTemplate.Triggers>
@@ -458,9 +476,27 @@
                         </Button>
                     </StackPanel>
                     <StackPanel Grid.Column="6" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
-                        <Button Content="恢复有效" Command="{Binding ToggleInvalidCommand}" Style="{StaticResource CardAction}" MinHeight="28" Padding="8,3"
-                                Visibility="{Binding IsInvalid, Converter={StaticResource BoolToVisibility}}"/>
-                        <Button Content="授权登录" Command="{Binding AuthorizeCommand}" Style="{StaticResource CardPrimaryAction}" MinHeight="28" Padding="9,3"
+                        <!-- 401 -->
+                        <Border Background="{DynamicResource SurfaceRaisedBrush}" BorderBrush="{DynamicResource AmberBrush}" BorderThickness="1"
+                                CornerRadius="5" Padding="6,3" Margin="0,0,5,0"
+                                Visibility="{Binding IsUnauthorized401, Converter={StaticResource BoolToVisibility}}">
+                            <TextBlock Text="401" FontSize="11" Foreground="{DynamicResource AmberBrush}" FontWeight="SemiBold"/>
+                        </Border>
+                        <!-- 过期 -->
+                        <Border Background="{DynamicResource SurfaceRaisedBrush}" BorderBrush="{DynamicResource AmberBrush}" BorderThickness="1"
+                                CornerRadius="5" Padding="6,3" Margin="0,0,5,0"
+                                Visibility="{Binding IsExpired, Converter={StaticResource BoolToVisibility}}">
+                            <TextBlock Text="过期" FontSize="11" Foreground="{DynamicResource AmberBrush}" FontWeight="SemiBold"/>
+                        </Border>
+                        <!-- 封号 / 无效 -->
+                        <Border Background="{DynamicResource SurfaceRaisedBrush}" BorderBrush="{DynamicResource DangerBrush}" BorderThickness="1"
+                                CornerRadius="5" Padding="6,3" Margin="0,0,5,0"
+                                Visibility="{Binding IsHardInvalid, Converter={StaticResource BoolToVisibility}}">
+                            <TextBlock Text="{Binding StatusBadgeText}" FontSize="11" Foreground="{DynamicResource DangerBrush}" FontWeight="SemiBold"/>
+                        </Border>
+                        <Button Content="恢复" Command="{Binding SetStatusCommand}" CommandParameter="Active" Style="{StaticResource CardAction}" MinHeight="28" Padding="8,3" MinWidth="46"
+                                Visibility="{Binding IsHardInvalid, Converter={StaticResource BoolToVisibility}}"/>
+                        <Button Content="{Binding AuthorizeButtonLabel}" Command="{Binding AuthorizeCommand}" Style="{StaticResource CardPrimaryAction}" MinHeight="28" Padding="9,3"
                                 Visibility="{Binding ShowAuthorizePrimary, Converter={StaticResource BoolToVisibility}}"/>
                         <Button Content="★ 切换" Command="{Binding SwitchCodexCommand}" Style="{StaticResource CardPrimaryAction}" MinHeight="28" Padding="9,3"
                                 Visibility="{Binding ShowSwitchPrimary, Converter={StaticResource BoolToVisibility}}"/>
@@ -479,7 +515,13 @@
                                     <MenuItem Header="重新授权登录" Command="{Binding AuthorizeCommand}"/>
                                     <MenuItem Header="编辑账号" Command="{Binding EditCommand}"/>
                                     <MenuItem Header="{Binding CompactResetCreditLabel}" Command="{Binding ConsumeResetCommand}"/>
-                                    <MenuItem Header="{Binding InvalidButtonText}" Command="{Binding ToggleInvalidCommand}"/>
+                                    <Separator/>
+                                    <MenuItem Header="切换状态" IsEnabled="False"/>
+                                    <MenuItem Header="设为有效" Command="{Binding SetStatusCommand}" CommandParameter="Active"/>
+                                    <MenuItem Header="标记为 401（授权失效）" Command="{Binding SetStatusCommand}" CommandParameter="Unauthorized401"/>
+                                    <MenuItem Header="标记为过期" Command="{Binding SetStatusCommand}" CommandParameter="Expired"/>
+                                    <MenuItem Header="标记为封号" Command="{Binding SetStatusCommand}" CommandParameter="Banned"/>
+                                    <MenuItem Header="标记为无效" Command="{Binding SetStatusCommand}" CommandParameter="Invalid"/>
                                     <Separator/>
                                     <MenuItem Header="删除账号" Command="{Binding DeleteCommand}" Foreground="{DynamicResource DangerBrush}"/>
                                 </ContextMenu>
@@ -684,12 +726,18 @@
                             <Path Data="{StaticResource IconSearch}" Fill="{DynamicResource MutedBrush}"/>
                         </Viewbox>
                     </Grid>
-                    <ComboBox x:Name="PlanFilterBox" Width="96" Margin="8,0,0,0" MinHeight="34"
+                    <ComboBox x:Name="PlanFilterBox" Width="88" Margin="8,0,0,0" MinHeight="34"
                               Style="{StaticResource ModernComboBox}"
                               ItemsSource="{Binding PlanFilterOptions}"
                               SelectedItem="{Binding SelectedPlanFilter, UpdateSourceTrigger=PropertyChanged}"
                               AutomationProperties.Name="按套餐筛选" AutomationProperties.AutomationId="PlanFilterBox"
                               ToolTip="按套餐筛选；「未知」= 从未查过用量的账号"/>
+                    <ComboBox x:Name="StatusFilterBox" Width="98" Margin="8,0,0,0" MinHeight="34"
+                              Style="{StaticResource ModernComboBox}"
+                              ItemsSource="{Binding StatusFilterOptions}"
+                              SelectedItem="{Binding SelectedStatusFilter, UpdateSourceTrigger=PropertyChanged}"
+                              AutomationProperties.Name="按状态筛选" AutomationProperties.AutomationId="StatusFilterBox"
+                              ToolTip="按账号状态筛选（有效 / 401 / 过期 / 封号 / 无效）"/>
                     <Border Background="{DynamicResource InputBrush}" BorderBrush="{DynamicResource BorderBrush}"
                             BorderThickness="1" CornerRadius="6" Padding="2" Margin="8,0,0,0">
                         <StackPanel Orientation="Horizontal">
@@ -789,9 +837,8 @@
                           Margin="14,0,18,0" Cursor="Hand"
                           ToolTip="开启后，切换官方账号、推荐切号或启用第三方模型会自动重启 Codex"/>
 
-                <TextBlock Grid.Column="2" VerticalAlignment="Center" Style="{StaticResource MutedText}">
-                    <Run Text="可见 "/><Run Text="{Binding VisibleAccountCount, Mode=OneWay}"/><Run Text=" · 无效 "/><Run Text="{Binding InvalidAccountCount, Mode=OneWay}"/>
-                </TextBlock>
+                <TextBlock Grid.Column="2" VerticalAlignment="Center" Style="{StaticResource MutedText}"
+                           Text="{Binding AccountCountsSummary}"/>
             </Grid>
         </Border>
 
