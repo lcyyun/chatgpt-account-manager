@@ -23,15 +23,18 @@ public sealed partial class AccountViewModel : ObservableObject
     private readonly Action<AccountViewModel> _planChanged;
 
     private readonly Action<string, bool> _toast;
+    private readonly Func<AccountViewModel, Task>? _switchCodexRequested;
     private IAccountAuthorizationSession? _authorizationSession;
 
     public AccountViewModel(AccountSnapshot s, IAccountManagerService service, IUiService ui,
         Func<AccountViewModel, Task> editRequested, Func<AccountViewModel, Task> deleteRequested,
         Action<AccountViewModel> stateChanged, Action<AccountViewModel> validityChanged,
-        Action<AccountViewModel> planChanged, Action<string, bool> toast)
+        Action<AccountViewModel> planChanged, Action<string, bool> toast,
+        Func<AccountViewModel, Task>? switchCodexRequested = null)
     {
         _service = service; _ui = ui; _editRequested = editRequested; _deleteRequested = deleteRequested;
         _stateChanged = stateChanged; _validityChanged = validityChanged; _planChanged = planChanged; _toast = toast;
+        _switchCodexRequested = switchCodexRequested;
         AuthorizeCommand = new AsyncRelayCommand(StartAuthorizationAsync, () => !IsBusy && !IsAuthorizing);
         ReopenAuthorizationCommand = new RelayCommand(OpenAuthorizationWindow, () => IsAuthorizing);
         CopyAuthorizationUrlCommand = new RelayCommand(CopyAuthorizationUrl, () => IsAuthorizing);
@@ -43,6 +46,8 @@ public sealed partial class AccountViewModel : ObservableObject
         ConsumeResetCommand = new AsyncRelayCommand(ConsumeResetAsync, () => CanRun() && ResetCreditsAvailable > 0);
         ToggleInvalidCommand = new AsyncRelayCommand(ToggleInvalidAsync, CanRun);
         TogglePasswordCommand = new RelayCommand(() => IsPasswordVisible = !IsPasswordVisible);
+        ToggleSecretCommand = new RelayCommand(() => IsSecretVisible = !IsSecretVisible);
+        ToggleCodeCommand = new RelayCommand(() => IsCodeVisible = !IsCodeVisible);
         CopyEmailCommand = new RelayCommand(() => Copy(Email, "邮箱"));
         CopyPasswordCommand = new RelayCommand(() => Copy(Password, "密码"));
         CopySecretCommand = new RelayCommand(() => Copy(TwoFactorSecret, "2FA 密钥"));
@@ -103,8 +108,16 @@ public sealed partial class AccountViewModel : ObservableObject
 
     public string SubscriptionText => SubscriptionUntil.HasValue ? $"订阅至 {SubscriptionUntil:yyyy-MM-dd}" : "订阅时间未知";
     public string AuthorizationText => IsInvalid ? "账号无效" : IsAuthorized ? "授权有效" : "尚未授权";
+    public string StatusBadgeText => IsInvalid ? "无效" : IsCurrentCodex ? "● 使用中" : IsAuthorized ? "已授权" : "未授权";
     public string InvalidButtonText => IsInvalid ? "恢复有效" : "标记无效";
     public string ResetCreditText => $"重置卡 {ResetCreditsAvailable} 张";
+    public string CompactResetCreditLabel => ResetCreditsAvailable > 0 ? $"兑换重置卡 ({ResetCreditsAvailable})" : "兑换重置卡";
+    public string PlanDisplayName => string.IsNullOrWhiteSpace(PlanName) ? "套餐未知" : PlanName;
+    public bool HasResetCredits => ResetCreditsAvailable > 0;
+    public bool ShowAuthorizePrimary => !IsInvalid && !IsAuthorized;
+    public bool ShowSwitchPrimary => !IsInvalid && IsAuthorized && !IsCurrentCodex;
+    public bool ShowCurrentQueryPrimary => !IsInvalid && IsAuthorized && IsCurrentCodex;
+    public bool HasUsage => HasPrimaryUsage || HasSecondaryUsage;
     public double PrimaryRemaining => Math.Max(0, 100 - PrimaryUsagePercent);
     public double SecondaryRemaining => Math.Max(0, 100 - SecondaryUsagePercent);
 
@@ -119,6 +132,8 @@ public sealed partial class AccountViewModel : ObservableObject
     public IAsyncRelayCommand ConsumeResetCommand { get; }
     public IAsyncRelayCommand ToggleInvalidCommand { get; }
     public IRelayCommand TogglePasswordCommand { get; }
+    public IRelayCommand ToggleSecretCommand { get; }
+    public IRelayCommand ToggleCodeCommand { get; }
     public IRelayCommand CopyEmailCommand { get; }
     public IRelayCommand CopyPasswordCommand { get; }
     public IRelayCommand CopySecretCommand { get; }
@@ -128,14 +143,31 @@ public sealed partial class AccountViewModel : ObservableObject
     partial void OnTwoFactorSecretChanged(string value) => OnPropertyChanged(nameof(SecretMask));
     partial void OnTotpCodeChanged(string value) => OnPropertyChanged(nameof(TotpDisplay));
     partial void OnIsCodeVisibleChanged(bool value) => OnPropertyChanged(nameof(TotpDisplay));
-    partial void OnIsInvalidChanged(bool value) { OnPropertyChanged(nameof(AuthorizationText)); OnPropertyChanged(nameof(InvalidButtonText)); }
+    partial void OnIsInvalidChanged(bool value) { OnPropertyChanged(nameof(AuthorizationText)); OnPropertyChanged(nameof(InvalidButtonText)); NotifyStateVisuals(); }
     // 套餐变化意味着默认排序档位可能变了（升级成订阅 / 过期降为 free），通知宿主重排。
-    partial void OnPlanNameChanged(string value) => _planChanged?.Invoke(this);
-    partial void OnIsAuthorizedChanged(bool value) => OnPropertyChanged(nameof(AuthorizationText));
-    partial void OnResetCreditsAvailableChanged(int value) { OnPropertyChanged(nameof(ResetCreditText)); ConsumeResetCommand.NotifyCanExecuteChanged(); }
+    partial void OnPlanNameChanged(string value) { OnPropertyChanged(nameof(PlanDisplayName)); _planChanged?.Invoke(this); }
+    partial void OnIsAuthorizedChanged(bool value) { OnPropertyChanged(nameof(AuthorizationText)); NotifyStateVisuals(); }
+    partial void OnIsCurrentCodexChanged(bool value) => NotifyStateVisuals();
+    partial void OnHasPrimaryUsageChanged(bool value) => OnPropertyChanged(nameof(HasUsage));
+    partial void OnHasSecondaryUsageChanged(bool value) => OnPropertyChanged(nameof(HasUsage));
+    partial void OnResetCreditsAvailableChanged(int value)
+    {
+        OnPropertyChanged(nameof(ResetCreditText));
+        OnPropertyChanged(nameof(CompactResetCreditLabel));
+        OnPropertyChanged(nameof(HasResetCredits));
+        ConsumeResetCommand.NotifyCanExecuteChanged();
+    }
     partial void OnPrimaryUsagePercentChanged(double value) => OnPropertyChanged(nameof(PrimaryRemaining));
     partial void OnSecondaryUsagePercentChanged(double value) => OnPropertyChanged(nameof(SecondaryRemaining));
     partial void OnSubscriptionUntilChanged(DateTimeOffset? value) => OnPropertyChanged(nameof(SubscriptionText));
+
+    private void NotifyStateVisuals()
+    {
+        OnPropertyChanged(nameof(StatusBadgeText));
+        OnPropertyChanged(nameof(ShowAuthorizePrimary));
+        OnPropertyChanged(nameof(ShowSwitchPrimary));
+        OnPropertyChanged(nameof(ShowCurrentQueryPrimary));
+    }
     partial void OnIsAuthorizingChanged(bool value)
     {
         NotifyAccountCommands();
@@ -198,8 +230,22 @@ public sealed partial class AccountViewModel : ObservableObject
             IsAuthorized = result.IsAuthorized;
             IsInvalid = result.IsInvalid;
             IsCurrentCodex = result.IsCurrentCodex;
+            var statusMessage = result.StatusText;
+            if (result.IsAuthorized && !result.IsInvalid)
+            {
+                try
+                {
+                    Apply(await _service.QueryUsageAsync(Id));
+                    Tick(DateTimeOffset.Now);
+                    statusMessage = "授权成功，已自动更新用量";
+                }
+                catch
+                {
+                    // 授权本身已成功，首次自动查用量失败不阻断流程。
+                }
+            }
             _validityChanged(this);
-            _toast($"{Email}: {result.StatusText}", false);
+            _toast($"{Email}: {statusMessage}", false);
         }
         catch (OperationCanceledException)
         {
@@ -240,9 +286,20 @@ public sealed partial class AccountViewModel : ObservableObject
         AuthorizationStatus = "正在取消…";
     }
     private async Task QueryUsageAsync() => await RunAsync(QueryUsageCoreAsync);
-    private async Task QueryUsageCoreAsync() { Apply(await _service.QueryUsageAsync(Id)); Tick(DateTimeOffset.Now); _toast($"已更新 {Email} 的用量", false); }
+    private async Task QueryUsageCoreAsync() { Apply(await _service.QueryUsageAsync(Id)); Tick(DateTimeOffset.Now); _stateChanged(this); _toast($"已更新 {Email} 的用量", false); }
     private async Task DeleteAsync() => await RunAsync(() => _deleteRequested(this));
-    private async Task SwitchCodexAsync() => await RunAsync(async () => { await _service.SwitchCodexAsync(Id); IsCurrentCodex = true; _stateChanged(this); _toast($"Codex 已切换到 {Email}", false); });
+    private async Task SwitchCodexAsync() => await RunAsync(async () =>
+    {
+        if (_switchCodexRequested is not null)
+        {
+            await _switchCodexRequested(this);
+            return;
+        }
+        await _service.SwitchCodexAsync(Id);
+        IsCurrentCodex = true;
+        _stateChanged(this);
+        _toast($"Codex 已切换到 {Email}", false);
+    });
     private async Task ConsumeResetAsync() => await RunAsync(async () => { if (!_ui.Confirm("兑换重置卡", $"对 {Email} 使用一张重置卡？两个用量窗口会被重置。")) return; var r = await _service.ConsumeResetCreditAsync(Id); ResetCreditsAvailable = r.AvailableCredits; await QueryUsageCoreAsync(); _toast(r.Message, false); });
     private async Task ToggleInvalidAsync() => await RunAsync(async () => { Apply(await _service.SetInvalidAsync(Id, !IsInvalid)); _validityChanged(this); _toast(IsInvalid ? "账号已标记无效" : "账号已恢复有效", false); });
     private void Copy(string value, string label) { if (string.IsNullOrEmpty(value)) return; _ui.CopyText(value); _toast($"已复制{label}", false); }

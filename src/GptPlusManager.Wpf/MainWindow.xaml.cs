@@ -1,5 +1,6 @@
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Documents;
 using System.Windows.Input;
 using System.Windows.Media;
@@ -32,8 +33,6 @@ public partial class MainWindow : Window
         InitializeComponent();
         var root = Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments);
         var dataRoot = System.IO.Path.Combine(root, "gptplus");
-        // 显式把自己的 exe 路径交给配置写入方。不能让库自己去猜：它猜的是
-        // "谁加载了这个库"，任何辅助程序一调用就会把临时 exe 写进用户配置。
         var providerService = new CoreProviderManagerService(
             appExecutablePath: Environment.ProcessPath);
         var viewModel = new MainViewModel(new CoreAccountManagerService(dataRoot), providerService, new WpfUiService());
@@ -42,64 +41,63 @@ public partial class MainWindow : Window
         _providerPage = new ProviderPage(providerService);
         _providerPage.StatusChanged += (_, message) => viewModel.ShowToast(message, false);
         _providerPage.CodexRestarted += async (_, _) => await viewModel.RefreshCurrentAccountAsync();
-        _providerPage.ModeChanged += (_, mode) => viewModel.SetRoutingMode(mode);
+        _providerPage.RoutingStatusChanged += (_, status) =>
+            viewModel.UpdateRoutingStatus(status.Mode, status.ProviderDisplayName, status.Model);
+        _providerPage.ShouldAutoRestart = () => viewModel.AutoRestartCodex;
         viewModel.ProviderPage = _providerPage;
         ThirdPartyPageHost.Content = _providerPage;
 
         Loaded += async (_, _) => await viewModel.InitializeCommand.ExecuteAsync(null);
-        Loaded += async (_, _) => await RefreshThirdPartyHintAsync();
+        Loaded += async (_, _) => await RefreshRoutingStatusAsync();
         Closed += (_, _) => viewModel.Dispose();
     }
 
-    /// <summary>
-    /// 在「官方账号」与「第三方」两个界面之间切换。
-    ///
-    /// <para>注意：XAML 里的 <c>IsChecked="True"</c> 会在 <see cref="Window.InitializeComponent"/>
-    /// 期间就触发本处理器，那时字段还是 null。所以这里必须容忍"页面尚未装配"这一次调用，
-    /// 真正的初始化在构造函数末尾完成。</para>
-    /// </summary>
     private async void PageTab_Checked(object sender, RoutedEventArgs e)
     {
         if (_providerPage is null || ThirdPartyPageHost is null || OfficialPage is null) return;
 
         var thirdParty = ThirdPartyPageTab.IsChecked == true;
-
         OfficialPage.Visibility = thirdParty ? Visibility.Collapsed : Visibility.Visible;
-        OfficialToolbar.Visibility = thirdParty ? Visibility.Collapsed : Visibility.Visible;
+        OfficialToolbarRow.Visibility = thirdParty ? Visibility.Collapsed : Visibility.Visible;
         ThirdPartyPageHost.Visibility = thirdParty ? Visibility.Visible : Visibility.Collapsed;
-        ThirdPartyToolbar.Visibility = thirdParty ? Visibility.Visible : Visibility.Collapsed;
-
-        // 验证码与搜索只对官方账号页有意义，第三方页让出位置。
-        TotpBadge.Visibility = thirdParty ? Visibility.Collapsed : Visibility.Visible;
-        SearchBox.Visibility = thirdParty ? Visibility.Collapsed : Visibility.Visible;
 
         if (thirdParty)
         {
             await _providerPage.ActivateAsync();
-            ThirdPartyTabHint.Text = string.Empty;
         }
         else
         {
-            await RefreshThirdPartyHintAsync();
+            await RefreshRoutingStatusAsync();
         }
     }
 
-    /// <summary>在标签上提示第三方模式是否生效，避免用户忘记自己切过。</summary>
-    private async Task RefreshThirdPartyHintAsync()
+    private async Task RefreshRoutingStatusAsync()
     {
-        if (_providerPage is null || ThirdPartyTabHint is null) return;
+        if (_providerPage is null || ViewModel is null) return;
+        await _providerPage.RefreshStatusAsync();
+    }
 
-        try
-        {
-            var snapshot = await _providerPage.GetSnapshotAsync();
-            ThirdPartyTabHint.Text = snapshot.Mode == Core.Codex.CodexRoutingMode.ThirdParty
-                ? $"● 第三方模式生效中（{snapshot.Model}）"
-                : string.Empty;
-        }
-        catch (Exception)
-        {
-            ThirdPartyTabHint.Text = string.Empty;
-        }
+    private void SettingsButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not Button { ContextMenu: { } menu } button) return;
+        menu.DataContext = DataContext;
+        menu.PlacementTarget = button;
+        menu.Placement = PlacementMode.Bottom;
+        menu.IsOpen = true;
+    }
+
+    private void KeepAliveButton_Click(object sender, RoutedEventArgs e)
+    {
+        KeepAlivePopup.IsOpen = !KeepAlivePopup.IsOpen;
+    }
+
+    private void MoreActionsButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not Button { ContextMenu: { } menu } button) return;
+        menu.DataContext = button.DataContext;
+        menu.PlacementTarget = button;
+        menu.Placement = PlacementMode.Bottom;
+        menu.IsOpen = true;
     }
 
     private void DragHandle_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
@@ -220,7 +218,6 @@ public partial class MainWindow : Window
 
     private void Cards_PreviewDragLeave(object sender, DragEventArgs e)
     {
-        // Do not cancel immediately: WPF raises DragLeave while crossing child visuals.
         e.Handled = true;
     }
 
@@ -260,7 +257,6 @@ public partial class MainWindow : Window
         var group = entries.Where(x => x.Item.IsInvalid == source.IsInvalid).ToList();
         if (group.Count == 0) return ViewModel!.GetGroupStart(source.IsInvalid);
 
-        // If the pointer is visibly over the other validity group, crossing is forbidden.
         var hit = entries.FirstOrDefault(x => x.Bounds.Contains(point));
         if (hit.Item is not null && hit.Item.IsInvalid != source.IsInvalid) return -1;
 
@@ -277,7 +273,6 @@ public partial class MainWindow : Window
         for (var rowIndex = 0; rowIndex < rows.Count; rowIndex++)
         {
             var row = rows[rowIndex];
-            var top = row.Min(x => x.Bounds.Top);
             var bottom = row.Max(x => x.Bounds.Bottom);
             var nextTop = rowIndex + 1 < rows.Count ? rows[rowIndex + 1].Min(x => x.Bounds.Top) : double.PositiveInfinity;
             if (point.Y <= bottom || point.Y < nextTop)

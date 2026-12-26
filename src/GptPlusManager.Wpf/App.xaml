@@ -37,6 +37,12 @@
             <StreamGeometry x:Key="IconCalendar">M5,2 L7,2 7,5 17,5 17,2 19,2 19,5 21,5 21,22 3,22 3,5 5,5 Z M5,9 L5,20 19,20 19,9 Z M7,11 L10,11 10,14 7,14 Z M11,11 L14,11 14,14 11,14 Z M15,11 L18,11 18,14 15,14 Z M7,15 L10,15 10,18 7,18 Z M11,15 L14,15 14,18 11,18 Z</StreamGeometry>
             <StreamGeometry x:Key="IconImport">M11,2 L13,2 13,13 17,9 18.5,10.5 12,17 5.5,10.5 7,9 11,13 Z M3,18 L5,18 5,20 19,20 19,18 21,18 21,22 3,22 Z</StreamGeometry>
             <StreamGeometry x:Key="IconFolder">M3,4 L10,4 12,6 21,6 21,20 3,20 Z M5,8 L5,18 19,18 19,8 Z</StreamGeometry>
+            <StreamGeometry x:Key="IconStar">M12,2 L14.9,8.6 L22,9.3 L16.6,14 L18.2,21 L12,17.3 L5.8,21 L7.4,14 L2,9.3 L9.1,8.6 Z</StreamGeometry>
+            <StreamGeometry x:Key="IconSettings">M12,8.5 A3.5,3.5 0 1 0 12,15.5 A3.5,3.5 0 1 0 12,8.5 M19.4,13.5 L21.4,14.5 L20.4,16.9 L18.2,16.4 C17.7,17.1 17.1,17.7 16.4,18.2 L16.9,20.4 L14.5,21.4 L13.5,19.4 C12.5,19.6 11.5,19.6 10.5,19.4 L9.5,21.4 L7.1,20.4 L7.6,18.2 C6.9,17.7 6.3,17.1 5.8,16.4 L3.6,16.9 L2.6,14.5 L4.6,13.5 C4.4,12.5 4.4,11.5 4.6,10.5 L2.6,9.5 L3.6,7.1 L5.8,7.6 C6.3,6.9 6.9,6.3 7.6,5.8 L7.1,3.6 L9.5,2.6 L10.5,4.6 C11.5,4.4 12.5,4.4 13.5,4.6 L14.5,2.6 L16.9,3.6 L16.4,5.8 C17.1,6.3 17.7,6.9 18.2,7.6 L20.4,7.1 L21.4,9.5 L19.4,10.5 C19.6,11.5 19.6,12.5 19.4,13.5 Z</StreamGeometry>
+            <StreamGeometry x:Key="IconGrid">M3,3 L10,3 10,10 3,10 Z M14,3 L21,3 21,10 14,10 Z M3,14 L10,14 10,21 3,21 Z M14,14 L21,14 21,21 14,21 Z</StreamGeometry>
+            <StreamGeometry x:Key="IconList">M4,6 L6,6 6,8 4,8 Z M8,6 L21,6 21,8 8,8 Z M4,11 L6,11 6,13 4,13 Z M8,11 L21,11 21,13 8,13 Z M4,16 L6,16 6,18 4,18 Z M8,16 L21,16 21,18 8,18 Z</StreamGeometry>
+            <StreamGeometry x:Key="IconMore">M6,10 A2,2 0 1 1 6,14 A2,2 0 1 1 6,10 M12,10 A2,2 0 1 1 12,14 A2,2 0 1 1 12,10 M18,10 A2,2 0 1 1 18,14 A2,2 0 1 1 18,10</StreamGeometry>
+            <StreamGeometry x:Key="IconChevronDown">M6,9 L12,15 L18,9 L16.6,7.6 L12,12.2 L7.4,7.6 Z</StreamGeometry>
 
             <Style TargetType="Window">
                 <Setter Property="Background" Value="{DynamicResource CanvasBrush}" />
@@ -97,6 +103,169 @@
             <Style x:Key="IconButton" TargetType="Button" BasedOn="{StaticResource ModernButton}">
                 <Setter Property="MinWidth" Value="36" /><Setter Property="Width" Value="36" />
                 <Setter Property="Height" Value="36" /><Setter Property="Padding" Value="6" />
+            </Style>
+            <Style x:Key="CompactIconButton" TargetType="Button" BasedOn="{StaticResource ModernButton}">
+                <Setter Property="Background" Value="Transparent" />
+                <Setter Property="BorderThickness" Value="0" />
+                <Setter Property="MinWidth" Value="24" />
+                <Setter Property="MinHeight" Value="24" />
+                <Setter Property="Width" Value="24" />
+                <Setter Property="Height" Value="24" />
+                <Setter Property="Padding" Value="4" />
+            </Style>
+            <Style x:Key="AmberActionButton" TargetType="Button" BasedOn="{StaticResource ModernButton}">
+                <Setter Property="Foreground" Value="{DynamicResource AmberBrush}" />
+                <Setter Property="BorderBrush" Value="{DynamicResource AmberBrush}" />
+                <Setter Property="FontWeight" Value="SemiBold" />
+            </Style>
+
+            <!-- 统一深浅主题上下文菜单样式 -->
+            <Style TargetType="ContextMenu">
+                <Setter Property="Background" Value="{DynamicResource SurfaceBrush}" />
+                <Setter Property="BorderBrush" Value="{DynamicResource BorderBrush}" />
+                <Setter Property="BorderThickness" Value="1" />
+                <Setter Property="Foreground" Value="{DynamicResource TextBrush}" />
+                <Setter Property="Padding" Value="4" />
+                <Setter Property="HasDropShadow" Value="True" />
+                <Setter Property="Template">
+                    <Setter.Value>
+                        <ControlTemplate TargetType="ContextMenu">
+                            <Border Background="{TemplateBinding Background}"
+                                    BorderBrush="{TemplateBinding BorderBrush}"
+                                    BorderThickness="{TemplateBinding BorderThickness}"
+                                    CornerRadius="8" Padding="{TemplateBinding Padding}">
+                                <StackPanel IsItemsHost="True" KeyboardNavigation.DirectionalNavigation="Cycle" />
+                            </Border>
+                        </ControlTemplate>
+                    </Setter.Value>
+                </Setter>
+            </Style>
+            <Style TargetType="MenuItem">
+                <Setter Property="Foreground" Value="{DynamicResource TextBrush}" />
+                <Setter Property="Background" Value="Transparent" />
+                <Setter Property="Padding" Value="12,7" />
+                <Setter Property="FontSize" Value="12.5" />
+                <Setter Property="Cursor" Value="Hand" />
+                <Setter Property="Template">
+                    <Setter.Value>
+                        <ControlTemplate TargetType="MenuItem">
+                            <Border x:Name="Bd" Background="{TemplateBinding Background}" CornerRadius="5" Padding="{TemplateBinding Padding}">
+                                <ContentPresenter ContentSource="Header" VerticalAlignment="Center" RecognizesAccessKey="True" />
+                            </Border>
+                            <ControlTemplate.Triggers>
+                                <Trigger Property="IsHighlighted" Value="True">
+                                    <Setter TargetName="Bd" Property="Background" Value="{DynamicResource SurfaceHoverBrush}" />
+                                </Trigger>
+                                <Trigger Property="IsEnabled" Value="False">
+                                    <Setter Property="Foreground" Value="{DynamicResource MutedBrush}" />
+                                    <Setter Property="Cursor" Value="Arrow" />
+                                </Trigger>
+                            </ControlTemplate.Triggers>
+                        </ControlTemplate>
+                    </Setter.Value>
+                </Setter>
+            </Style>
+            <Style TargetType="Separator">
+                <Setter Property="Height" Value="1" />
+                <Setter Property="Margin" Value="6,4" />
+                <Setter Property="Background" Value="{DynamicResource BorderBrush}" />
+                <Setter Property="Template">
+                    <Setter.Value>
+                        <ControlTemplate TargetType="Separator">
+                            <Border Height="1" Background="{TemplateBinding Background}" Margin="{TemplateBinding Margin}" />
+                        </ControlTemplate>
+                    </Setter.Value>
+                </Setter>
+            </Style>
+
+            <!-- 统一深浅主题下拉框样式 -->
+            <Style x:Key="ModernComboBox" TargetType="ComboBox">
+                <Setter Property="Foreground" Value="{DynamicResource TextBrush}" />
+                <Setter Property="Background" Value="{DynamicResource InputBrush}" />
+                <Setter Property="BorderBrush" Value="{DynamicResource BorderBrush}" />
+                <Setter Property="BorderThickness" Value="1" />
+                <Setter Property="MinHeight" Value="36" />
+                <Setter Property="Padding" Value="10,0" />
+                <Setter Property="VerticalContentAlignment" Value="Center" />
+                <Setter Property="Cursor" Value="Hand" />
+                <Setter Property="Template">
+                    <Setter.Value>
+                        <ControlTemplate TargetType="ComboBox">
+                            <Grid>
+                                <ToggleButton x:Name="ToggleBtn" Focusable="False"
+                                              IsChecked="{Binding IsDropDownOpen, Mode=TwoWay, RelativeSource={RelativeSource TemplatedParent}}"
+                                              ClickMode="Press">
+                                    <ToggleButton.Template>
+                                        <ControlTemplate TargetType="ToggleButton">
+                                            <Border x:Name="Bd" Background="{Binding Background, RelativeSource={RelativeSource AncestorType=ComboBox}}"
+                                                    BorderBrush="{Binding BorderBrush, RelativeSource={RelativeSource AncestorType=ComboBox}}"
+                                                    BorderThickness="1" CornerRadius="6">
+                                                <Grid>
+                                                    <Grid.ColumnDefinitions>
+                                                        <ColumnDefinition Width="*" />
+                                                        <ColumnDefinition Width="26" />
+                                                    </Grid.ColumnDefinitions>
+                                                    <Path Grid.Column="1" Data="{StaticResource IconChevronDown}"
+                                                          Fill="{DynamicResource MutedBrush}" Stretch="Uniform"
+                                                          Width="12" Height="12" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                                </Grid>
+                                            </Border>
+                                            <ControlTemplate.Triggers>
+                                                <Trigger Property="IsMouseOver" Value="True">
+                                                    <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource BorderHoverBrush}" />
+                                                </Trigger>
+                                                <Trigger Property="IsChecked" Value="True">
+                                                    <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
+                                                </Trigger>
+                                            </ControlTemplate.Triggers>
+                                        </ControlTemplate>
+                                    </ToggleButton.Template>
+                                </ToggleButton>
+                                <ContentPresenter IsHitTestVisible="False"
+                                                  Content="{TemplateBinding SelectionBoxItem}"
+                                                  ContentTemplate="{TemplateBinding SelectionBoxItemTemplate}"
+                                                  Margin="10,0,26,0" VerticalAlignment="Center" HorizontalAlignment="Left" />
+                                <Popup x:Name="PART_Popup" Placement="Bottom" IsOpen="{TemplateBinding IsDropDownOpen}"
+                                       AllowsTransparency="True" Focusable="False" PopupAnimation="Slide">
+                                    <Border Background="{DynamicResource SurfaceBrush}" BorderBrush="{DynamicResource BorderBrush}"
+                                            BorderThickness="1" CornerRadius="6" Margin="0,4,0,0"
+                                            MinWidth="{TemplateBinding ActualWidth}" Padding="4">
+                                        <ScrollViewer MaxHeight="240" VerticalScrollBarVisibility="Auto">
+                                            <StackPanel IsItemsHost="True" />
+                                        </ScrollViewer>
+                                    </Border>
+                                </Popup>
+                            </Grid>
+                        </ControlTemplate>
+                    </Setter.Value>
+                </Setter>
+                <Setter Property="ItemContainerStyle">
+                    <Setter.Value>
+                        <Style TargetType="ComboBoxItem">
+                            <Setter Property="Foreground" Value="{DynamicResource TextBrush}" />
+                            <Setter Property="Padding" Value="10,6" />
+                            <Setter Property="Cursor" Value="Hand" />
+                            <Setter Property="Template">
+                                <Setter.Value>
+                                    <ControlTemplate TargetType="ComboBoxItem">
+                                        <Border x:Name="Bd" Background="Transparent" CornerRadius="4" Padding="{TemplateBinding Padding}">
+                                            <ContentPresenter />
+                                        </Border>
+                                        <ControlTemplate.Triggers>
+                                            <Trigger Property="IsHighlighted" Value="True">
+                                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource SurfaceHoverBrush}" />
+                                            </Trigger>
+                                            <Trigger Property="IsSelected" Value="True">
+                                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource SurfaceRaisedBrush}" />
+                                                <Setter Property="FontWeight" Value="SemiBold" />
+                                            </Trigger>
+                                        </ControlTemplate.Triggers>
+                                    </ControlTemplate>
+                                </Setter.Value>
+                            </Setter>
+                        </Style>
+                    </Setter.Value>
+                </Setter>
             </Style>
 
             <!-- 无边框按钮：卡片内可点击复制的字段、状态栏目录链接、页面内次要操作。

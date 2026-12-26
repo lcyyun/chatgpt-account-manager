@@ -6,7 +6,7 @@
         xmlns:infra="clr-namespace:GptPlusManager.Wpf.Infrastructure"
         xmlns:vm="clr-namespace:GptPlusManager.Wpf.ViewModels"
         mc:Ignorable="d"
-        Title="ChatGPT Account Manager" Width="1320" Height="820" MinWidth="1000" MinHeight="620"
+        Title="ChatGPT Account Manager" Width="1320" Height="820" MinWidth="1020" MinHeight="640"
         WindowStartupLocation="CenterScreen">
     <Window.Resources>
         <Style x:Key="ToolbarButton" TargetType="Button" BasedOn="{StaticResource ModernButton}">
@@ -14,310 +14,754 @@
             <Setter Property="Padding" Value="11,7"/>
         </Style>
         <Style x:Key="CardAction" TargetType="Button" BasedOn="{StaticResource ModernButton}">
-            <Setter Property="MinHeight" Value="32"/><Setter Property="MinWidth" Value="58"/>
-            <Setter Property="Padding" Value="10,5"/><Setter Property="Margin" Value="0,0,6,0"/>
+            <Setter Property="MinHeight" Value="32"/>
+            <Setter Property="MinWidth" Value="58"/>
+            <Setter Property="Padding" Value="11,5"/>
+            <Setter Property="Margin" Value="0,0,6,0"/>
+            <Setter Property="FontSize" Value="12"/>
+        </Style>
+        <Style x:Key="CardPrimaryAction" TargetType="Button" BasedOn="{StaticResource PrimaryButton}">
+            <Setter Property="MinHeight" Value="32"/>
+            <Setter Property="MinWidth" Value="72"/>
+            <Setter Property="Padding" Value="12,5"/>
+            <Setter Property="Margin" Value="0,0,6,0"/>
+            <Setter Property="FontSize" Value="12"/>
+        </Style>
+        <Style x:Key="CardAmberAction" TargetType="Button" BasedOn="{StaticResource AmberActionButton}">
+            <Setter Property="MinHeight" Value="32"/>
+            <Setter Property="MinWidth" Value="72"/>
+            <Setter Property="Padding" Value="11,5"/>
+            <Setter Property="Margin" Value="0,0,6,0"/>
             <Setter Property="FontSize" Value="12"/>
         </Style>
         <Style x:Key="Chip" TargetType="Border">
-            <Setter Property="CornerRadius" Value="5"/><Setter Property="Padding" Value="8,4"/>
-            <Setter Property="Background" Value="{DynamicResource SurfaceRaisedBrush}"/><Setter Property="Margin" Value="0,0,6,0"/>
+            <Setter Property="CornerRadius" Value="5"/>
+            <Setter Property="Padding" Value="7,3"/>
+            <Setter Property="Background" Value="{DynamicResource SurfaceRaisedBrush}"/>
+            <Setter Property="Margin" Value="0,0,6,0"/>
         </Style>
+        <Style x:Key="ViewToggleButton" TargetType="RadioButton">
+            <Setter Property="Foreground" Value="{DynamicResource MutedBrush}"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Padding" Value="8,6"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="RadioButton">
+                        <Border x:Name="Bd" CornerRadius="5" Background="Transparent" Padding="{TemplateBinding Padding}">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource SurfaceHoverBrush}"/>
+                            </Trigger>
+                            <Trigger Property="IsChecked" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource AccentBrush}"/>
+                                <Setter Property="Foreground" Value="{DynamicResource AccentTextBrush}"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- 账号卡片模板（重构：紧凑布局 + 行内小眼睛 + 2 动态按钮 + ⋯ 菜单） -->
         <DataTemplate x:Key="AccountCardTemplate" DataType="{x:Type vm:AccountViewModel}">
-            <Grid Margin="8" infra:EntranceAnimation.IsEnabled="True">
-                <Border x:Name="CardRoot" Style="{StaticResource CardBorder}">
+            <Grid Margin="6" infra:EntranceAnimation.IsEnabled="True">
+                <Border x:Name="CardRoot" Style="{StaticResource CardBorder}" Padding="16" Margin="2">
                     <Border.RenderTransform><TranslateTransform/></Border.RenderTransform>
                     <Grid>
                         <Grid.RowDefinitions>
-                            <RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/>
-                            <RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="Auto"/>
                         </Grid.RowDefinitions>
 
+                        <!-- 行 0：拖动把手 + 邮箱（单击复制）+ 状态徽章 -->
                         <Grid Grid.Row="0">
-                            <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-                            <Button x:Name="DragHandle" Grid.Column="0" Width="32" Height="32" Margin="-7,-4,4,0"
-                                    Style="{StaticResource IconButton}" ToolTip="按住拖动调整顺序"
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto"/>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+                            <Button x:Name="DragHandle" Grid.Column="0" Width="28" Height="28" Margin="-6,0,4,0"
+                                    Style="{StaticResource CompactIconButton}" ToolTip="按住拖动调整同档顺序"
                                     AutomationProperties.Name="拖动排序把手" AutomationProperties.AutomationId="DragHandle"
                                     PreviewMouseLeftButtonDown="DragHandle_MouseLeftButtonDown"
                                     PreviewMouseMove="DragHandle_MouseMove" PreviewMouseLeftButtonUp="DragHandle_MouseLeftButtonUp">
-                                <Path Data="{StaticResource IconDrag}" Fill="{DynamicResource MutedBrush}" Stretch="Uniform" Width="17" Height="17"/>
+                                <Path Data="{StaticResource IconDrag}" Fill="{DynamicResource MutedBrush}" Stretch="Uniform" Width="15" Height="15"/>
                             </Button>
                             <Button Grid.Column="1" Command="{Binding CopyEmailCommand}" Style="{StaticResource FlatFieldButton}"
                                     ToolTip="单击复制完整邮箱" HorizontalAlignment="Stretch">
-                                <TextBlock Text="{Binding Email}" FontSize="16" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+                                <TextBlock Text="{Binding Email}" FontSize="15" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
                             </Button>
-                            <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
-                                <Border Style="{StaticResource Chip}" Visibility="{Binding IsCurrentCodex, Converter={StaticResource BoolToVisibility}}">
-                                    <TextBlock Text="CODEX" Foreground="{DynamicResource CyanBrush}" FontWeight="SemiBold" FontSize="11"/>
-                                </Border>
-                                <Border Style="{StaticResource Chip}">
-                                    <TextBlock Text="{Binding AuthorizationText}" FontSize="11" Foreground="{DynamicResource MutedBrush}"/>
-                                </Border>
-                            </StackPanel>
+                            <Border x:Name="StatusChip" Grid.Column="2" CornerRadius="10" Padding="8,3"
+                                    Background="{DynamicResource SurfaceRaisedBrush}" BorderThickness="1"
+                                    BorderBrush="{DynamicResource BorderBrush}" VerticalAlignment="Center">
+                                <TextBlock x:Name="StatusChipText" Text="{Binding StatusBadgeText}" FontSize="11" FontWeight="SemiBold"
+                                           Foreground="{DynamicResource MutedBrush}"/>
+                            </Border>
                         </Grid>
 
-                        <Grid Grid.Row="1" Margin="0,9,0,0">
-                            <Grid.ColumnDefinitions><ColumnDefinition Width="58"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-                            <TextBlock Text="密码" Style="{StaticResource SectionLabel}" VerticalAlignment="Center"/>
-                            <Button Grid.Column="1" Command="{Binding CopyPasswordCommand}" Style="{StaticResource FlatFieldButton}" ToolTip="单击复制密码">
-                                <Grid>
-                                    <TextBlock Text="{Binding PasswordMask}" FontFamily="Consolas" Visibility="{Binding IsPasswordVisible, Converter={StaticResource BoolToVisibility}, ConverterParameter=Invert}"/>
-                                    <TextBlock Text="{Binding Password}" FontFamily="Consolas" Visibility="{Binding IsPasswordVisible, Converter={StaticResource BoolToVisibility}}"/>
-                                </Grid>
-                            </Button>
-                            <CheckBox Grid.Column="2" Content="显示" IsChecked="{Binding IsPasswordVisible}" Style="{StaticResource ToggleSwitch}"/>
+                        <!-- 行 1：紧凑双列凭据（密码 / 2FA 密钥 + 行内小眼睛） -->
+                        <Grid Grid.Row="1" Margin="0,10,0,0">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="8"/>
+                                <ColumnDefinition Width="*"/>
+                            </Grid.ColumnDefinitions>
+                            <Border Grid.Column="0" Background="{DynamicResource InputBrush}" BorderBrush="{DynamicResource BorderBrush}"
+                                    BorderThickness="1" CornerRadius="6" Padding="8,3">
+                                <DockPanel>
+                                    <Button DockPanel.Dock="Right" Command="{Binding TogglePasswordCommand}"
+                                            Style="{StaticResource CompactIconButton}" ToolTip="显示 / 隐藏密码">
+                                        <Path Fill="{DynamicResource MutedBrush}" Stretch="Uniform" Width="13" Height="13">
+                                            <Path.Style>
+                                                <Style TargetType="Path">
+                                                    <Setter Property="Data" Value="{StaticResource IconEye}"/>
+                                                    <Style.Triggers>
+                                                        <DataTrigger Binding="{Binding IsPasswordVisible}" Value="True">
+                                                            <Setter Property="Data" Value="{StaticResource IconEyeOff}"/>
+                                                        </DataTrigger>
+                                                    </Style.Triggers>
+                                                </Style>
+                                            </Path.Style>
+                                        </Path>
+                                    </Button>
+                                    <Button Command="{Binding CopyPasswordCommand}" Style="{StaticResource FlatFieldButton}"
+                                            Padding="2,2" MinHeight="24" ToolTip="单击复制密码">
+                                        <StackPanel Orientation="Horizontal">
+                                            <TextBlock Text="密码 " Style="{StaticResource MutedText}" FontSize="11" VerticalAlignment="Center"/>
+                                            <TextBlock Text="{Binding PasswordMask}" FontFamily="Consolas" FontSize="12" VerticalAlignment="Center"
+                                                       Visibility="{Binding IsPasswordVisible, Converter={StaticResource BoolToVisibility}, ConverterParameter=Invert}"/>
+                                            <TextBlock Text="{Binding Password}" FontFamily="Consolas" FontSize="12" VerticalAlignment="Center"
+                                                       Visibility="{Binding IsPasswordVisible, Converter={StaticResource BoolToVisibility}}"/>
+                                        </StackPanel>
+                                    </Button>
+                                </DockPanel>
+                            </Border>
+                            <Border Grid.Column="2" Background="{DynamicResource InputBrush}" BorderBrush="{DynamicResource BorderBrush}"
+                                    BorderThickness="1" CornerRadius="6" Padding="8,3">
+                                <DockPanel>
+                                    <Button DockPanel.Dock="Right" Command="{Binding ToggleSecretCommand}"
+                                            Style="{StaticResource CompactIconButton}" ToolTip="显示 / 隐藏 2FA 密钥">
+                                        <Path Fill="{DynamicResource MutedBrush}" Stretch="Uniform" Width="13" Height="13">
+                                            <Path.Style>
+                                                <Style TargetType="Path">
+                                                    <Setter Property="Data" Value="{StaticResource IconEye}"/>
+                                                    <Style.Triggers>
+                                                        <DataTrigger Binding="{Binding IsSecretVisible}" Value="True">
+                                                            <Setter Property="Data" Value="{StaticResource IconEyeOff}"/>
+                                                        </DataTrigger>
+                                                    </Style.Triggers>
+                                                </Style>
+                                            </Path.Style>
+                                        </Path>
+                                    </Button>
+                                    <Button Command="{Binding CopySecretCommand}" Style="{StaticResource FlatFieldButton}"
+                                            Padding="2,2" MinHeight="24" ToolTip="单击复制 2FA 密钥">
+                                        <StackPanel Orientation="Horizontal">
+                                            <TextBlock Text="2FA " Style="{StaticResource MutedText}" FontSize="11" VerticalAlignment="Center"/>
+                                            <TextBlock Text="{Binding SecretMask}" FontFamily="Consolas" FontSize="12" VerticalAlignment="Center"
+                                                       Visibility="{Binding IsSecretVisible, Converter={StaticResource BoolToVisibility}, ConverterParameter=Invert}"/>
+                                            <TextBlock Text="{Binding TwoFactorSecret}" FontFamily="Consolas" FontSize="12" VerticalAlignment="Center"
+                                                       TextTrimming="CharacterEllipsis" MaxWidth="110"
+                                                       Visibility="{Binding IsSecretVisible, Converter={StaticResource BoolToVisibility}}"/>
+                                        </StackPanel>
+                                    </Button>
+                                </DockPanel>
+                            </Border>
                         </Grid>
 
-                        <Grid Grid.Row="2" Margin="0,4,0,0">
-                            <Grid.ColumnDefinitions><ColumnDefinition Width="58"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-                            <TextBlock Text="2FA" Style="{StaticResource SectionLabel}" VerticalAlignment="Center"/>
-                            <Button Grid.Column="1" Command="{Binding CopySecretCommand}" Style="{StaticResource FlatFieldButton}" ToolTip="单击复制 2FA 密钥">
-                                <Grid>
-                                    <TextBlock Text="{Binding SecretMask}" FontFamily="Consolas" TextTrimming="CharacterEllipsis" Visibility="{Binding IsSecretVisible, Converter={StaticResource BoolToVisibility}, ConverterParameter=Invert}"/>
-                                    <TextBlock Text="{Binding TwoFactorSecret}" FontFamily="Consolas" TextTrimming="CharacterEllipsis" Visibility="{Binding IsSecretVisible, Converter={StaticResource BoolToVisibility}}"/>
-                                </Grid>
-                            </Button>
-                            <CheckBox Grid.Column="2" Content="显示" IsChecked="{Binding IsSecretVisible}" Style="{StaticResource ToggleSwitch}"/>
-                        </Grid>
-
-                        <Grid Grid.Row="3" Margin="0,13,0,0">
-                            <Grid.ColumnDefinitions><ColumnDefinition Width="180"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-                            <StackPanel>
-                                <Button Command="{Binding CopyCodeCommand}" Background="{DynamicResource InputBrush}" BorderBrush="{DynamicResource BorderBrush}"
-                                        BorderThickness="1" Padding="12,10" Cursor="Hand" ToolTip="单击复制当前验证码">
+                        <!-- 行 2：TOTP 验证码（单击复制 + 小眼睛）+ 套餐/到期/备注 -->
+                        <Grid Grid.Row="2" Margin="0,11,0,0">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto"/>
+                                <ColumnDefinition Width="*"/>
+                            </Grid.ColumnDefinitions>
+                            <StackPanel Grid.Column="0" Orientation="Horizontal">
+                                <Button Command="{Binding CopyCodeCommand}" Cursor="Hand" ToolTip="单击复制当前验证码（打码时也可直接复制）">
                                     <Button.Template>
                                         <ControlTemplate TargetType="Button">
-                                            <Border x:Name="CodeBorder" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="1" CornerRadius="7" Padding="{TemplateBinding Padding}">
-                                                <TextBlock Text="{Binding TotpDisplay}" FontFamily="Consolas" FontSize="23" FontWeight="SemiBold" HorizontalAlignment="Center"/>
+                                            <Border x:Name="CodeBorder" Background="{DynamicResource InputBrush}"
+                                                    BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1"
+                                                    CornerRadius="7" Padding="12,6" MinWidth="136">
+                                                <StackPanel>
+                                                    <DockPanel>
+                                                        <TextBlock DockPanel.Dock="Right"
+                                                                   Text="{Binding DataContext.GlobalTotpCountdown, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                                   FontFamily="Consolas" FontSize="11" Foreground="{DynamicResource MutedBrush}"
+                                                                   VerticalAlignment="Center" Margin="8,0,0,0"/>
+                                                        <TextBlock Text="{Binding TotpDisplay}" FontFamily="Consolas" FontSize="18" FontWeight="SemiBold"/>
+                                                    </DockPanel>
+                                                    <ProgressBar Maximum="30"
+                                                                 Value="{Binding DataContext.GlobalTotpRemaining, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                                 Height="3" Margin="0,4,0,0" Style="{StaticResource ModernProgressBar}"/>
+                                                </StackPanel>
                                             </Border>
                                             <ControlTemplate.Triggers>
-                                                <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="CodeBorder" Property="BorderBrush" Value="{DynamicResource CyanBrush}"/></Trigger>
+                                                <Trigger Property="IsMouseOver" Value="True">
+                                                    <Setter TargetName="CodeBorder" Property="BorderBrush" Value="{DynamicResource CyanBrush}"/>
+                                                </Trigger>
                                             </ControlTemplate.Triggers>
                                         </ControlTemplate>
                                     </Button.Template>
                                 </Button>
-                                <!-- 打码状态下点击复制仍然复制真实验证码；显示开关只管看得见看不见。 -->
-                                <CheckBox Content="显示" IsChecked="{Binding IsCodeVisible}" Style="{StaticResource ToggleSwitch}"
-                                          Margin="0,7,0,0" HorizontalAlignment="Center"/>
+                                <Button Command="{Binding ToggleCodeCommand}" Style="{StaticResource CompactIconButton}"
+                                        Width="30" Height="30" Margin="5,0,0,0" ToolTip="显示 / 隐藏验证码">
+                                    <Path Fill="{DynamicResource MutedBrush}" Stretch="Uniform" Width="14" Height="14">
+                                        <Path.Style>
+                                            <Style TargetType="Path">
+                                                <Setter Property="Data" Value="{StaticResource IconEye}"/>
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding IsCodeVisible}" Value="True">
+                                                        <Setter Property="Data" Value="{StaticResource IconEyeOff}"/>
+                                                    </DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </Path.Style>
+                                    </Path>
+                                </Button>
                             </StackPanel>
-                            <StackPanel Grid.Column="1" Margin="16,1,0,0" VerticalAlignment="Center">
-                                <TextBlock Text="{Binding SubscriptionText}" Style="{StaticResource MutedText}"/>
-                                <TextBlock Text="{Binding Note}" Margin="0,6,0,0" ToolTip="{Binding Note}" TextTrimming="CharacterEllipsis"/>
+
+                            <StackPanel Grid.Column="1" Margin="12,0,0,0" VerticalAlignment="Center" HorizontalAlignment="Right">
+                                <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                                    <Border Style="{StaticResource Chip}" Margin="0,0,0,0">
+                                        <TextBlock Text="{Binding PlanDisplayName}" Foreground="{DynamicResource AccentBrush}" FontSize="11" FontWeight="SemiBold"/>
+                                    </Border>
+                                    <Border Style="{StaticResource Chip}" Margin="5,0,0,0"
+                                            Visibility="{Binding HasResetCredits, Converter={StaticResource BoolToVisibility}}">
+                                        <TextBlock Text="{Binding ResetCreditText}" Foreground="{DynamicResource AmberBrush}" FontSize="11"/>
+                                    </Border>
+                                </StackPanel>
+                                <TextBlock Text="{Binding SubscriptionText}" Style="{StaticResource MutedText}" FontSize="11"
+                                           Margin="0,4,0,0" HorizontalAlignment="Right"/>
+                                <TextBlock Text="{Binding Note}" FontSize="12" Margin="0,2,0,0" ToolTip="{Binding Note}"
+                                           HorizontalAlignment="Right" TextTrimming="CharacterEllipsis" MaxWidth="220"/>
                             </StackPanel>
                         </Grid>
 
-                        <StackPanel Grid.Row="4" Margin="0,16,0,0">
-                            <StackPanel Orientation="Horizontal" Margin="0,0,0,8">
-                                <Border Style="{StaticResource Chip}"><TextBlock Text="{Binding PlanName, TargetNullValue=套餐未知}" Foreground="{DynamicResource AccentBrush}"/></Border>
-                                <Border Style="{StaticResource Chip}"><TextBlock Text="{Binding ResetCreditText}" Foreground="{DynamicResource AmberBrush}"/></Border>
-                            </StackPanel>
-                            <StackPanel Visibility="{Binding HasPrimaryUsage, Converter={StaticResource BoolToVisibility}}">
-                                <Grid Margin="0,3,0,0">
-                                    <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-                                    <TextBlock Text="{Binding PrimaryDescription}" Style="{StaticResource SectionLabel}"/>
-                                    <TextBlock Grid.Column="1" Text="{Binding PrimaryRemaining, StringFormat=剩 {0:0}%}" Style="{StaticResource MutedText}"/>
-                                </Grid>
-                                <ProgressBar Maximum="100" Style="{StaticResource ModernProgressBar}" infra:AnimatedProgress.Value="{Binding PrimaryRemaining}" Margin="0,6,0,0"/>
-                                <TextBlock Text="{Binding PrimaryResetText}" Style="{StaticResource MutedText}" Margin="0,5,0,0"/>
-                            </StackPanel>
-                            <StackPanel Margin="0,13,0,0" Visibility="{Binding HasSecondaryUsage, Converter={StaticResource BoolToVisibility}}">
-                                <Grid>
-                                    <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-                                    <TextBlock Text="{Binding SecondaryDescription}" Style="{StaticResource SectionLabel}"/>
-                                    <TextBlock Grid.Column="1" Text="{Binding SecondaryRemaining, StringFormat=剩 {0:0}%}" Style="{StaticResource MutedText}"/>
-                                </Grid>
-                                <ProgressBar Maximum="100" Style="{StaticResource ModernProgressBar}" Foreground="{DynamicResource CyanBrush}" infra:AnimatedProgress.Value="{Binding SecondaryRemaining}" Margin="0,6,0,0"/>
-                                <TextBlock Text="{Binding SecondaryResetText}" Style="{StaticResource MutedText}" Margin="0,5,0,0"/>
-                            </StackPanel>
-                        </StackPanel>
-
-                        <Grid Grid.Row="5" Margin="0,16,0,0">
-                            <WrapPanel>
-                                <Button Content="授权登录" Command="{Binding AuthorizeCommand}" Style="{StaticResource PrimaryButton}" Margin="0,0,7,7"/>
-                                <Button Content="查用量" Command="{Binding QueryUsageCommand}" Style="{StaticResource CardAction}"/>
-                                <Button Content="编辑" Command="{Binding EditCommand}" Style="{StaticResource CardAction}"/>
-                                <Button Content="切到 Codex" Command="{Binding SwitchCodexCommand}" Style="{StaticResource CardAction}"/>
-                                <Button Content="兑换重置卡" Command="{Binding ConsumeResetCommand}" Style="{StaticResource CardAction}"/>
-                                <Button Content="{Binding InvalidButtonText}" Command="{Binding ToggleInvalidCommand}" Style="{StaticResource CardAction}"/>
-                                <Button Content="删除" Command="{Binding DeleteCommand}" Style="{StaticResource DangerButton}" Margin="0,0,0,7"/>
-                            </WrapPanel>
+                        <!-- 行 3：双列用量进度条 -->
+                        <Grid Grid.Row="3" Margin="0,12,0,0">
+                            <Grid Visibility="{Binding HasUsage, Converter={StaticResource BoolToVisibility}}">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="12"/>
+                                    <ColumnDefinition Width="*"/>
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Grid.Column="0" Visibility="{Binding HasPrimaryUsage, Converter={StaticResource BoolToVisibility}}">
+                                    <DockPanel>
+                                        <TextBlock DockPanel.Dock="Right" Text="{Binding PrimaryRemaining, StringFormat=剩 {0:0}%}" Style="{StaticResource MutedText}" FontSize="11"/>
+                                        <TextBlock Text="{Binding PrimaryDescription}" Style="{StaticResource SectionLabel}" FontSize="11"/>
+                                    </DockPanel>
+                                    <ProgressBar Maximum="100" Style="{StaticResource ModernProgressBar}" Height="6"
+                                                 infra:AnimatedProgress.Value="{Binding PrimaryRemaining}" Margin="0,5,0,0"/>
+                                    <TextBlock Text="{Binding PrimaryResetText}" Style="{StaticResource MutedText}" FontSize="11" Margin="0,4,0,0"/>
+                                </StackPanel>
+                                <StackPanel Grid.Column="2" Visibility="{Binding HasSecondaryUsage, Converter={StaticResource BoolToVisibility}}">
+                                    <DockPanel>
+                                        <TextBlock DockPanel.Dock="Right" Text="{Binding SecondaryRemaining, StringFormat=剩 {0:0}%}" Style="{StaticResource MutedText}" FontSize="11"/>
+                                        <TextBlock Text="{Binding SecondaryDescription}" Style="{StaticResource SectionLabel}" FontSize="11"/>
+                                    </DockPanel>
+                                    <ProgressBar Maximum="100" Style="{StaticResource ModernProgressBar}" Height="6"
+                                                 Foreground="{DynamicResource CyanBrush}" infra:AnimatedProgress.Value="{Binding SecondaryRemaining}" Margin="0,5,0,0"/>
+                                    <TextBlock Text="{Binding SecondaryResetText}" Style="{StaticResource MutedText}" FontSize="11" Margin="0,4,0,0"/>
+                                </StackPanel>
+                            </Grid>
+                            <Border Background="{DynamicResource InputBrush}" CornerRadius="6" Padding="10,7"
+                                    Visibility="{Binding HasUsage, Converter={StaticResource BoolToVisibility}, ConverterParameter=Invert}">
+                                <TextBlock Style="{StaticResource MutedText}" FontSize="11"
+                                           Text="暂无用量缓存。完成「授权登录」后将自动查询一次用量与套餐。"/>
+                            </Border>
                         </Grid>
+
+                        <!-- 行 4：动态主按钮 + 次按钮 + ⋯ 更多菜单 -->
+                        <Border Grid.Row="4" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,1,0,0"
+                                Margin="0,12,0,0" Padding="0,10,0,0">
+                            <DockPanel>
+                                <Button DockPanel.Dock="Right" Style="{StaticResource CardAction}" MinWidth="36" Width="36" Padding="0"
+                                        Margin="0" ToolTip="更多操作（重新授权 / 编辑 / 标记无效 / 删除）"
+                                        Click="MoreActionsButton_Click">
+                                    <Path Data="{StaticResource IconMore}" Fill="{DynamicResource MutedBrush}" Stretch="Uniform" Width="15" Height="15"/>
+                                    <Button.ContextMenu>
+                                        <ContextMenu>
+                                            <MenuItem Header="重新授权登录" Command="{Binding AuthorizeCommand}"/>
+                                            <MenuItem Header="编辑账号" Command="{Binding EditCommand}"/>
+                                            <MenuItem Header="{Binding CompactResetCreditLabel}" Command="{Binding ConsumeResetCommand}"/>
+                                            <MenuItem Header="{Binding InvalidButtonText}" Command="{Binding ToggleInvalidCommand}"/>
+                                            <Separator/>
+                                            <MenuItem Header="删除账号" Command="{Binding DeleteCommand}" Foreground="{DynamicResource DangerBrush}"/>
+                                        </ContextMenu>
+                                    </Button.ContextMenu>
+                                </Button>
+
+                                <WrapPanel>
+                                    <!-- 无效账号 -->
+                                    <Button Content="恢复有效" Command="{Binding ToggleInvalidCommand}" Style="{StaticResource CardAction}"
+                                            Visibility="{Binding IsInvalid, Converter={StaticResource BoolToVisibility}}"/>
+                                    <Button Content="删除" Command="{Binding DeleteCommand}" Style="{StaticResource DangerButton}"
+                                            MinHeight="32" MinWidth="58" Padding="11,5" FontSize="12" Margin="0,0,6,0"
+                                            Visibility="{Binding IsInvalid, Converter={StaticResource BoolToVisibility}}"/>
+
+                                    <!-- 未授权 -->
+                                    <Button Content="授权登录" Command="{Binding AuthorizeCommand}" Style="{StaticResource CardPrimaryAction}"
+                                            Visibility="{Binding ShowAuthorizePrimary, Converter={StaticResource BoolToVisibility}}"/>
+                                    <Button Content="编辑" Command="{Binding EditCommand}" Style="{StaticResource CardAction}"
+                                            Visibility="{Binding ShowAuthorizePrimary, Converter={StaticResource BoolToVisibility}}"/>
+
+                                    <!-- 已授权非当前 -->
+                                    <Button Content="★ 切换使用" Command="{Binding SwitchCodexCommand}" Style="{StaticResource CardPrimaryAction}"
+                                            Visibility="{Binding ShowSwitchPrimary, Converter={StaticResource BoolToVisibility}}"/>
+                                    <Button Content="查用量" Command="{Binding QueryUsageCommand}" Style="{StaticResource CardAction}"
+                                            Visibility="{Binding ShowSwitchPrimary, Converter={StaticResource BoolToVisibility}}"/>
+
+                                    <!-- 当前使用中 -->
+                                    <Button Content="查用量" Command="{Binding QueryUsageCommand}" Style="{StaticResource CardAction}"
+                                            Visibility="{Binding ShowCurrentQueryPrimary, Converter={StaticResource BoolToVisibility}}"/>
+
+                                    <!-- 有重置卡时动态显露兑换按钮 -->
+                                    <Button Content="{Binding CompactResetCreditLabel}" Command="{Binding ConsumeResetCommand}"
+                                            Style="{StaticResource CardAmberAction}"
+                                            Visibility="{Binding HasResetCredits, Converter={StaticResource BoolToVisibility}}"/>
+                                </WrapPanel>
+                            </DockPanel>
+                        </Border>
                     </Grid>
                 </Border>
-                <Border BorderBrush="{DynamicResource DangerBrush}" BorderThickness="2" CornerRadius="8" Background="{DynamicResource InvalidWashBrush}"
-                        IsHitTestVisible="False" Visibility="{Binding IsInvalid, Converter={StaticResource BoolToVisibility}}"/>
-                <Border Background="{DynamicResource SurfaceBrush}" BorderBrush="{DynamicResource AccentBrush}" BorderThickness="1" CornerRadius="8"
-                        Padding="24" Visibility="{Binding IsAuthorizing, Converter={StaticResource BoolToVisibility}}">
+
+                <!-- 无效红框覆盖 -->
+                <Border BorderBrush="{DynamicResource DangerBrush}" BorderThickness="2" CornerRadius="8"
+                        Background="{DynamicResource InvalidWashBrush}" IsHitTestVisible="False"
+                        Visibility="{Binding IsInvalid, Converter={StaticResource BoolToVisibility}}"/>
+
+                <!-- 授权中遮罩 -->
+                <Border Background="{DynamicResource SurfaceBrush}" BorderBrush="{DynamicResource AccentBrush}"
+                        BorderThickness="1" CornerRadius="8" Padding="20"
+                        Visibility="{Binding IsAuthorizing, Converter={StaticResource BoolToVisibility}}">
                     <StackPanel VerticalAlignment="Center">
                         <ProgressBar IsIndeterminate="True" Height="5" Style="{StaticResource ModernProgressBar}"/>
-                        <TextBlock Text="{Binding AuthorizationStatus}" FontSize="17" FontWeight="SemiBold" TextWrapping="Wrap" TextAlignment="Center" Margin="0,18,0,5"/>
-                        <TextBlock Text="如果仍显示上一个账号，请关闭该浏览器的所有隐私窗口后重新打开。" Style="{StaticResource MutedText}" TextWrapping="Wrap" TextAlignment="Center"/>
-                        <WrapPanel HorizontalAlignment="Center" Margin="0,18,0,0">
-                            <Button Content="重新打开隐私窗口" Command="{Binding ReopenAuthorizationCommand}" Style="{StaticResource PrimaryButton}" Margin="0,0,8,8"/>
-                            <Button Content="复制登录链接" Command="{Binding CopyAuthorizationUrlCommand}" Style="{StaticResource CardAction}"/>
-                            <Button Content="复制邮箱" Command="{Binding CopyEmailCommand}" Style="{StaticResource CardAction}"/>
-                            <Button Content="复制密码" Command="{Binding CopyPasswordCommand}" Style="{StaticResource CardAction}"/>
-                            <Button Content="复制验证码" Command="{Binding CopyCodeCommand}" Style="{StaticResource CardAction}"/>
-                            <Button Content="取消并关闭" Command="{Binding CancelAuthorizationCommand}" Style="{StaticResource DangerButton}" Margin="0,0,0,8"/>
+                        <TextBlock Text="{Binding AuthorizationStatus}" FontSize="16" FontWeight="SemiBold"
+                                   TextWrapping="Wrap" TextAlignment="Center" Margin="0,16,0,5"/>
+                        <TextBlock Text="如果仍显示上一个账号，请关闭该浏览器的所有隐私窗口后重新打开。"
+                                   Style="{StaticResource MutedText}" TextWrapping="Wrap" TextAlignment="Center"/>
+                        <WrapPanel HorizontalAlignment="Center" Margin="0,14,0,0">
+                            <Button Content="重新打开隐私窗口" Command="{Binding ReopenAuthorizationCommand}" Style="{StaticResource CardPrimaryAction}" Margin="0,0,6,6"/>
+                            <Button Content="复制登录链接" Command="{Binding CopyAuthorizationUrlCommand}" Style="{StaticResource CardAction}" Margin="0,0,6,6"/>
+                            <Button Content="复制邮箱" Command="{Binding CopyEmailCommand}" Style="{StaticResource CardAction}" Margin="0,0,6,6"/>
+                            <Button Content="复制密码" Command="{Binding CopyPasswordCommand}" Style="{StaticResource CardAction}" Margin="0,0,6,6"/>
+                            <Button Content="复制验证码" Command="{Binding CopyCodeCommand}" Style="{StaticResource CardAction}" Margin="0,0,6,6"/>
+                            <Button Content="取消并关闭" Command="{Binding CancelAuthorizationCommand}" Style="{StaticResource DangerButton}"
+                                    MinHeight="32" Padding="10,5" FontSize="12" Margin="0,0,0,6"/>
                         </WrapPanel>
                     </StackPanel>
                 </Border>
             </Grid>
+            <DataTemplate.Triggers>
+                <DataTrigger Binding="{Binding IsAuthorized}" Value="True">
+                    <Setter TargetName="StatusChipText" Property="Foreground" Value="{DynamicResource CyanBrush}"/>
+                </DataTrigger>
+                <DataTrigger Binding="{Binding IsCurrentCodex}" Value="True">
+                    <Setter TargetName="CardRoot" Property="BorderBrush" Value="{DynamicResource GreenBrush}"/>
+                    <Setter TargetName="StatusChip" Property="BorderBrush" Value="{DynamicResource GreenBrush}"/>
+                    <Setter TargetName="StatusChipText" Property="Foreground" Value="{DynamicResource GreenBrush}"/>
+                </DataTrigger>
+                <DataTrigger Binding="{Binding IsInvalid}" Value="True">
+                    <Setter TargetName="StatusChipText" Property="Foreground" Value="{DynamicResource DangerBrush}"/>
+                </DataTrigger>
+            </DataTemplate.Triggers>
+        </DataTemplate>
+
+        <!-- 紧凑列表行模板 -->
+        <DataTemplate x:Key="AccountListRowTemplate" DataType="{x:Type vm:AccountViewModel}">
+            <Border BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,0,1" Padding="12,9"
+                    Background="{DynamicResource SurfaceBrush}">
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="2.2*"/>
+                        <ColumnDefinition Width="90"/>
+                        <ColumnDefinition Width="150"/>
+                        <ColumnDefinition Width="150"/>
+                        <ColumnDefinition Width="155"/>
+                        <ColumnDefinition Width="205"/>
+                    </Grid.ColumnDefinitions>
+                    <StackPanel Grid.Column="0" VerticalAlignment="Center" Margin="0,0,10,0">
+                        <Button Command="{Binding CopyEmailCommand}" Style="{StaticResource FlatFieldButton}" Padding="0,1" MinHeight="20" ToolTip="单击复制邮箱">
+                            <TextBlock Text="{Binding Email}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+                        </Button>
+                        <TextBlock Text="{Binding Note}" Style="{StaticResource MutedText}" FontSize="11" TextTrimming="CharacterEllipsis"/>
+                    </StackPanel>
+                    <Border Grid.Column="1" Style="{StaticResource Chip}" VerticalAlignment="Center" HorizontalAlignment="Left">
+                        <TextBlock Text="{Binding PlanDisplayName}" Foreground="{DynamicResource AccentBrush}" FontSize="11" FontWeight="SemiBold"/>
+                    </Border>
+                    <StackPanel Grid.Column="2" VerticalAlignment="Center" Margin="0,0,12,0">
+                        <StackPanel Visibility="{Binding HasPrimaryUsage, Converter={StaticResource BoolToVisibility}}">
+                            <TextBlock Text="{Binding PrimaryRemaining, StringFormat=剩 {0:0}%}" FontSize="11" FontFamily="Consolas"/>
+                            <ProgressBar Maximum="100" Value="{Binding PrimaryRemaining}" Height="5" Style="{StaticResource ModernProgressBar}" Margin="0,3,0,0"/>
+                        </StackPanel>
+                        <TextBlock Text="—" Style="{StaticResource MutedText}" Visibility="{Binding HasPrimaryUsage, Converter={StaticResource BoolToVisibility}, ConverterParameter=Invert}"/>
+                    </StackPanel>
+                    <StackPanel Grid.Column="3" VerticalAlignment="Center" Margin="0,0,12,0">
+                        <StackPanel Visibility="{Binding HasSecondaryUsage, Converter={StaticResource BoolToVisibility}}">
+                            <TextBlock Text="{Binding SecondaryRemaining, StringFormat=剩 {0:0}%}" FontSize="11" FontFamily="Consolas"/>
+                            <ProgressBar Maximum="100" Value="{Binding SecondaryRemaining}" Height="5" Foreground="{DynamicResource CyanBrush}" Style="{StaticResource ModernProgressBar}" Margin="0,3,0,0"/>
+                        </StackPanel>
+                        <TextBlock Text="—" Style="{StaticResource MutedText}" Visibility="{Binding HasSecondaryUsage, Converter={StaticResource BoolToVisibility}, ConverterParameter=Invert}"/>
+                    </StackPanel>
+                    <StackPanel Grid.Column="4" Orientation="Horizontal" VerticalAlignment="Center">
+                        <Button Command="{Binding CopyCodeCommand}" Style="{StaticResource ModernButton}" MinHeight="28" Padding="9,3" Margin="0,0,4,0" ToolTip="单击复制验证码">
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock Text="{Binding TotpDisplay}" FontFamily="Consolas" FontWeight="SemiBold" FontSize="12"/>
+                                <TextBlock Text="{Binding DataContext.GlobalTotpCountdown, RelativeSource={RelativeSource AncestorType=Window}}"
+                                           FontFamily="Consolas" FontSize="10" Foreground="{DynamicResource MutedBrush}" Margin="6,0,0,0" VerticalAlignment="Center"/>
+                            </StackPanel>
+                        </Button>
+                        <Button Command="{Binding ToggleCodeCommand}" Style="{StaticResource CompactIconButton}" ToolTip="显示 / 隐藏验证码">
+                            <Path Data="{StaticResource IconEye}" Fill="{DynamicResource MutedBrush}" Stretch="Uniform" Width="12" Height="12"/>
+                        </Button>
+                    </StackPanel>
+                    <StackPanel Grid.Column="5" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
+                        <Button Content="恢复有效" Command="{Binding ToggleInvalidCommand}" Style="{StaticResource CardAction}" MinHeight="28" Padding="8,3"
+                                Visibility="{Binding IsInvalid, Converter={StaticResource BoolToVisibility}}"/>
+                        <Button Content="授权登录" Command="{Binding AuthorizeCommand}" Style="{StaticResource CardPrimaryAction}" MinHeight="28" Padding="9,3"
+                                Visibility="{Binding ShowAuthorizePrimary, Converter={StaticResource BoolToVisibility}}"/>
+                        <Button Content="★ 切换" Command="{Binding SwitchCodexCommand}" Style="{StaticResource CardPrimaryAction}" MinHeight="28" Padding="9,3"
+                                Visibility="{Binding ShowSwitchPrimary, Converter={StaticResource BoolToVisibility}}"/>
+                        <Border Background="{DynamicResource SurfaceRaisedBrush}" BorderBrush="{DynamicResource GreenBrush}" BorderThickness="1"
+                                CornerRadius="5" Padding="8,4" Margin="0,0,6,0"
+                                Visibility="{Binding ShowCurrentQueryPrimary, Converter={StaticResource BoolToVisibility}}">
+                            <TextBlock Text="● 使用中" FontSize="11" Foreground="{DynamicResource GreenBrush}" FontWeight="SemiBold"/>
+                        </Border>
+                        <Button Command="{Binding QueryUsageCommand}" Style="{StaticResource CompactIconButton}" Width="28" Height="28" Margin="0,0,4,0" ToolTip="查用量">
+                            <Path Data="{StaticResource IconRefresh}" Fill="{DynamicResource MutedBrush}" Stretch="Uniform" Width="13" Height="13"/>
+                        </Button>
+                        <Button Style="{StaticResource CompactIconButton}" Width="28" Height="28" ToolTip="更多操作" Click="MoreActionsButton_Click">
+                            <Path Data="{StaticResource IconMore}" Fill="{DynamicResource MutedBrush}" Stretch="Uniform" Width="14" Height="14"/>
+                            <Button.ContextMenu>
+                                <ContextMenu>
+                                    <MenuItem Header="重新授权登录" Command="{Binding AuthorizeCommand}"/>
+                                    <MenuItem Header="编辑账号" Command="{Binding EditCommand}"/>
+                                    <MenuItem Header="{Binding CompactResetCreditLabel}" Command="{Binding ConsumeResetCommand}"/>
+                                    <MenuItem Header="{Binding InvalidButtonText}" Command="{Binding ToggleInvalidCommand}"/>
+                                    <Separator/>
+                                    <MenuItem Header="删除账号" Command="{Binding DeleteCommand}" Foreground="{DynamicResource DangerBrush}"/>
+                                </ContextMenu>
+                            </Button.ContextMenu>
+                        </Button>
+                    </StackPanel>
+                </Grid>
+            </Border>
         </DataTemplate>
     </Window.Resources>
 
     <Grid Background="{DynamicResource CanvasBrush}">
-        <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="70"/><RowDefinition Height="*"/><RowDefinition Height="34"/></Grid.RowDefinitions>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+            <RowDefinition Height="36"/>
+        </Grid.RowDefinitions>
 
-        <!-- 页面切换：官方账号 / 第三方 两个独立界面 -->
+        <!-- Row 0：共用顶栏（页面 Tab + 全局 Codex 状态胶囊 + 设置收口 ⚙） -->
         <Border Grid.Row="0" Background="{DynamicResource SurfaceBrush}" BorderBrush="{DynamicResource BorderBrush}"
-                BorderThickness="0,0,0,1" Padding="16,10,16,0">
-            <StackPanel Orientation="Horizontal">
-                <RadioButton x:Name="OfficialPageTab" Content="官方账号" GroupName="Page" Style="{StaticResource PageTabButton}"
-                             IsChecked="True" Checked="PageTab_Checked"
-                             AutomationProperties.AutomationId="OfficialPageTab"/>
-                <RadioButton x:Name="ThirdPartyPageTab" Content="第三方" GroupName="Page" Style="{StaticResource PageTabButton}"
-                             Margin="6,0,0,0" Checked="PageTab_Checked"
-                             AutomationProperties.AutomationId="ThirdPartyPageTab"/>
-                <TextBlock x:Name="ThirdPartyTabHint" Style="{StaticResource MutedText}" FontSize="11"
-                           VerticalAlignment="Center" Margin="14,0,0,0"/>
-            </StackPanel>
-        </Border>
-
-        <Border Grid.Row="1" Background="{DynamicResource SurfaceBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,0,1" Padding="16,12">
+                BorderThickness="0,0,0,1" Padding="16,9">
             <Grid>
-                <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="Auto"/>
+                </Grid.ColumnDefinitions>
 
-                <!-- 官方账号页工具栏 -->
-                <StackPanel x:Name="OfficialToolbar" Orientation="Horizontal">
-                    <Button Command="{Binding AddAccountCommand}" Style="{StaticResource PrimaryButton}" Margin="0,0,8,0"
-                            AutomationProperties.Name="添加账号">
-                        <StackPanel Orientation="Horizontal"><Viewbox Width="18" Height="18" Margin="0,0,7,0"><Path Data="{StaticResource IconAdd}" Fill="{DynamicResource AccentTextBrush}"/></Viewbox><TextBlock Text="添加账号"/></StackPanel>
-                    </Button>
-                    <Button Command="{Binding ExportCommand}" Style="{StaticResource ToolbarButton}" AutomationProperties.Name="导出与备份"
-                            ToolTip="导出 JSON 备份和文本清单，并可打开导出目录">
-                        <StackPanel Orientation="Horizontal"><Viewbox Width="18" Height="18" Margin="0,0,7,0"><Path Data="{StaticResource IconExport}" Fill="{DynamicResource TextBrush}"/></Viewbox><TextBlock Text="导出与备份"/></StackPanel>
-                    </Button>
-                    <Button Command="{Binding QueryAllCommand}" Style="{StaticResource ToolbarButton}" AutomationProperties.Name="一键查用量">
-                        <StackPanel Orientation="Horizontal"><Viewbox Width="18" Height="18" Margin="0,0,7,0"><Path Data="{StaticResource IconBolt}" Fill="{DynamicResource GreenBrush}"/></Viewbox><TextBlock Text="一键查用量"/></StackPanel>
-                    </Button>
-                    <Button Command="{Binding ToggleKeepAliveCommand}" Style="{StaticResource ToolbarButton}" AutomationProperties.Name="切换保活"
-                            ToolTip="{Binding KeepAliveHint}">
-                        <Button.ContextMenu>
-                            <ContextMenu DataContext="{Binding PlacementTarget.DataContext, RelativeSource={RelativeSource Self}}">
-                                <MenuItem Header="开启保活并设置间隔" IsEnabled="False"/>
-                                <MenuItem Header="每 6 小时" Command="{Binding SetKeepAliveIntervalCommand}" CommandParameter="6"/>
-                                <MenuItem Header="每 8 小时" Command="{Binding SetKeepAliveIntervalCommand}" CommandParameter="8"/>
-                                <MenuItem Header="每 12 小时" Command="{Binding SetKeepAliveIntervalCommand}" CommandParameter="12"/>
-                                <MenuItem Header="每 24 小时" Command="{Binding SetKeepAliveIntervalCommand}" CommandParameter="24"/>
-                            </ContextMenu>
-                        </Button.ContextMenu>
-                        <TextBlock Text="{Binding KeepAliveText}"/>
-                    </Button>
-                    <Button Command="{Binding RestartCodexCommand}" Style="{StaticResource ToolbarButton}" AutomationProperties.Name="重启 Codex">
-                        <StackPanel Orientation="Horizontal"><Viewbox Width="18" Height="18" Margin="0,0,7,0"><Path Data="{StaticResource IconRefresh}" Fill="{DynamicResource CyanBrush}"/></Viewbox><TextBlock Text="重启 Codex"/></StackPanel>
-                    </Button>
+                <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
+                    <RadioButton x:Name="OfficialPageTab" Content="官方账号" GroupName="Page" Style="{StaticResource PageTabButton}"
+                                 IsChecked="True" Checked="PageTab_Checked"
+                                 AutomationProperties.AutomationId="OfficialPageTab"/>
+                    <RadioButton x:Name="ThirdPartyPageTab" GroupName="Page" Style="{StaticResource PageTabButton}"
+                                 Margin="6,0,0,0" Checked="PageTab_Checked"
+                                 AutomationProperties.AutomationId="ThirdPartyPageTab">
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock Text="第三方模型"/>
+                            <Ellipse Width="7" Height="7" Fill="{DynamicResource AmberBrush}" Margin="6,0,0,0"
+                                     VerticalAlignment="Center"
+                                     Visibility="{Binding IsThirdPartyMode, Converter={StaticResource BoolToVisibility}}"/>
+                        </StackPanel>
+                    </RadioButton>
                 </StackPanel>
 
-                <!-- 第三方页工具栏 -->
-                <StackPanel x:Name="ThirdPartyToolbar" Orientation="Horizontal" Visibility="Collapsed">
-                    <Button Command="{Binding PreviewProviderCommand}" Style="{StaticResource ToolbarButton}"
-                            AutomationProperties.Name="预览配置" AutomationProperties.AutomationId="PreviewProviderButton">
-                        <StackPanel Orientation="Horizontal"><Viewbox Width="18" Height="18" Margin="0,0,7,0"><Path Data="{StaticResource IconEye}" Fill="{DynamicResource TextBrush}"/></Viewbox><TextBlock Text="预览配置"/></StackPanel>
-                    </Button>
-                    <Button Command="{Binding RestoreConfigCommand}" Style="{StaticResource ToolbarButton}"
-                            AutomationProperties.Name="还原备份" AutomationProperties.AutomationId="RestoreConfigButton">
-                        <StackPanel Orientation="Horizontal"><Viewbox Width="18" Height="18" Margin="0,0,7,0"><Path Data="{StaticResource IconBackup}" Fill="{DynamicResource AmberBrush}"/></Viewbox><TextBlock Text="还原备份"/></StackPanel>
-                    </Button>
-                    <Button Command="{Binding ApplyProviderCommand}" Style="{StaticResource ToolbarButton}"
-                            AutomationProperties.Name="应用并重启 Codex" AutomationProperties.AutomationId="ApplyProviderButton">
-                        <StackPanel Orientation="Horizontal"><Viewbox Width="18" Height="18" Margin="0,0,7,0"><Path Data="{StaticResource IconRefresh}" Fill="{DynamicResource GreenBrush}"/></Viewbox><TextBlock Text="{Binding ApplyProviderLabel}"/></StackPanel>
-                    </Button>
-                </StackPanel>
-
-                <StackPanel Grid.Column="2" Orientation="Horizontal">
-                    <Button Command="{Binding CheckUpdateCommand}" Style="{StaticResource ToolbarButton}"
-                            AutomationProperties.Name="检查更新" AutomationProperties.AutomationId="CheckUpdateButton"
-                            ToolTip="对比 GitHub 上的最新版本">
-                        <StackPanel Orientation="Horizontal"><Viewbox Width="18" Height="18" Margin="0,0,7,0"><Path Data="{StaticResource IconDownload}" Fill="{DynamicResource TextBrush}"/></Viewbox><TextBlock Text="检查更新"/></StackPanel>
-                    </Button>
-                    <Button Command="{Binding ToggleThemeCommand}" Style="{StaticResource ToolbarButton}"
-                            AutomationProperties.Name="切换日间夜间模式" AutomationProperties.AutomationId="ThemeToggle">
-                        <StackPanel Orientation="Horizontal"><Viewbox Width="18" Height="18" Margin="0,0,7,0"><Path Data="{StaticResource IconSun}" Fill="{DynamicResource AmberBrush}"/></Viewbox><TextBlock Text="{Binding ThemeLabel}"/></StackPanel>
-                    </Button>
-                    <Border x:Name="TotpBadge" Width="126" Height="38" Background="{DynamicResource InputBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1" CornerRadius="7" Margin="0,0,10,0">
-                        <Grid>
-                            <TextBlock Text="{Binding GlobalTotpCountdown, StringFormat=验证码 {0} 刷新}" HorizontalAlignment="Center" VerticalAlignment="Center" FontWeight="SemiBold"/>
-                            <ProgressBar Maximum="30" Value="{Binding GlobalTotpRemaining}" Height="3" VerticalAlignment="Bottom" Margin="4" Style="{StaticResource ModernProgressBar}"/>
-                        </Grid>
+                <!-- 右侧：全局 Codex 状态胶囊 + ⚙ 设置按钮 -->
+                <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
+                    <Border Background="{DynamicResource InputBrush}" BorderBrush="{DynamicResource BorderBrush}"
+                            BorderThickness="1" CornerRadius="16" Padding="12,4,6,4" Margin="0,0,10,0">
+                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                            <Ellipse Width="8" Height="8" Margin="0,0,8,0" VerticalAlignment="Center">
+                                <Ellipse.Style>
+                                    <Style TargetType="Ellipse">
+                                        <Setter Property="Fill" Value="{DynamicResource GreenBrush}"/>
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding IsThirdPartyMode}" Value="True">
+                                                <Setter Property="Fill" Value="{DynamicResource AmberBrush}"/>
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </Ellipse.Style>
+                            </Ellipse>
+                            <TextBlock Text="{Binding CodexStatusText}" FontSize="12" VerticalAlignment="Center" MaxWidth="420"
+                                       TextTrimming="CharacterEllipsis" Margin="0,0,10,0"/>
+                            <Button Content="重启" Command="{Binding RestartCodexCommand}" Style="{StaticResource ModernButton}"
+                                    MinHeight="24" MinWidth="46" Padding="9,2" FontSize="11"
+                                    AutomationProperties.Name="重启 Codex"
+                                    Visibility="{Binding IsOfficialMode, Converter={StaticResource BoolToVisibility}}"/>
+                            <Button Content="一键切回官方" Command="{Binding SwitchBackToOfficialCommand}" Style="{StaticResource PrimaryButton}"
+                                    MinHeight="24" MinWidth="78" Padding="10,2" FontSize="11"
+                                    Visibility="{Binding IsThirdPartyMode, Converter={StaticResource BoolToVisibility}}"/>
+                        </StackPanel>
                     </Border>
-                    <Grid x:Name="SearchBox" Width="230">
-                        <TextBox Text="{Binding SearchText, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource ModernTextBox}" Padding="36,8,10,8" ToolTip="搜索邮箱、备注或套餐"/>
-                        <Viewbox Width="16" Height="16" HorizontalAlignment="Left" Margin="12,0,0,0" IsHitTestVisible="False"><Path Data="{StaticResource IconSearch}" Fill="{DynamicResource MutedBrush}"/></Viewbox>
+
+                    <!-- 设置齿轮收口（导出/数据目录/主题/检查更新 + 新版小红点） -->
+                    <Grid>
+                        <Button x:Name="SettingsButton" Style="{StaticResource IconButton}" Width="34" Height="34" MinWidth="34"
+                                ToolTip="更多设置与维护（导出备份 / 主题 / 检查更新）"
+                                AutomationProperties.Name="更多设置"
+                                Click="SettingsButton_Click">
+                            <Path Data="{StaticResource IconSettings}" Fill="{DynamicResource TextBrush}" Stretch="Uniform" Width="16" Height="16"/>
+                            <Button.ContextMenu>
+                                <ContextMenu>
+                                    <MenuItem Header="导出与备份…" Command="{Binding ExportCommand}"/>
+                                    <MenuItem Header="打开数据目录" Command="{Binding OpenExportsFolderCommand}"/>
+                                    <MenuItem Header="{Binding ThemeLabel}" Command="{Binding ToggleThemeCommand}"/>
+                                    <Separator/>
+                                    <MenuItem Header="{Binding UpdateMenuHeader}" Command="{Binding CheckUpdateCommand}"/>
+                                </ContextMenu>
+                            </Button.ContextMenu>
+                        </Button>
+                        <Ellipse Width="8" Height="8" Fill="{DynamicResource DangerBrush}" IsHitTestVisible="False"
+                                 HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,2,2,0"
+                                 Visibility="{Binding HasUpdateAvailable, Converter={StaticResource BoolToVisibility}}"/>
                     </Grid>
-                    <!-- 套餐筛选：配合默认排序（订阅优先），一眼只看某一档 -->
-                    <ComboBox x:Name="PlanFilterBox" Width="104" Margin="8,0,0,0" MinHeight="36"
-                              ItemsSource="{Binding PlanFilterOptions}"
-                              SelectedItem="{Binding SelectedPlanFilter, UpdateSourceTrigger=PropertyChanged}"
-                              Background="{DynamicResource InputBrush}" Foreground="{DynamicResource TextBrush}"
-                              BorderBrush="{DynamicResource BorderBrush}" VerticalContentAlignment="Center"
-                              AutomationProperties.Name="按套餐筛选" AutomationProperties.AutomationId="PlanFilterBox"
-                              ToolTip="按套餐筛选；「未知」= 从未查过用量的账号"/>
                 </StackPanel>
             </Grid>
         </Border>
 
-        <!-- 页面内容 -->
-        <Grid Grid.Row="2">
-            <AdornerDecorator x:Name="OfficialPage">
-                <ScrollViewer x:Name="CardsScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Padding="16"
-                              AllowDrop="True" PreviewDragOver="Cards_PreviewDragOver" PreviewDrop="Cards_PreviewDrop"
-                              PreviewDragLeave="Cards_PreviewDragLeave">
-                    <ItemsControl x:Name="AccountsItems" ItemsSource="{Binding AccountsView}" ItemTemplate="{StaticResource AccountCardTemplate}">
-                        <ItemsControl.ItemsPanel>
-                            <ItemsPanelTemplate>
-                                <infra:ResponsiveGridPanel Breakpoint="1120" Gap="16"/>
-                            </ItemsPanelTemplate>
-                        </ItemsControl.ItemsPanel>
-                    </ItemsControl>
-                </ScrollViewer>
-            </AdornerDecorator>
+        <!-- Row 1：官方账号页高频工具栏（切到第三方页整行折叠，彻底避免筛选框残留） -->
+        <Border x:Name="OfficialToolbarRow" Grid.Row="1" Background="{DynamicResource SurfaceBrush}"
+                BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,0,1" Padding="16,10">
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="Auto"/>
+                </Grid.ColumnDefinitions>
 
+                <StackPanel Grid.Column="0" Orientation="Horizontal">
+                    <Button Command="{Binding AddAccountCommand}" Style="{StaticResource PrimaryButton}" Margin="0,0,8,0"
+                            MinHeight="34" Padding="12,6" AutomationProperties.Name="添加账号">
+                        <StackPanel Orientation="Horizontal">
+                            <Viewbox Width="15" Height="15" Margin="0,0,6,0"><Path Data="{StaticResource IconAdd}" Fill="{DynamicResource AccentTextBrush}"/></Viewbox>
+                            <TextBlock Text="添加账号"/>
+                        </StackPanel>
+                    </Button>
+                    <Button Command="{Binding QueryAllCommand}" Style="{StaticResource ToolbarButton}" MinHeight="34"
+                            AutomationProperties.Name="一键查用量" ToolTip="非阻塞刷新全部已授权账号，期间仍可复制验证码与搜索">
+                        <StackPanel Orientation="Horizontal">
+                            <Viewbox Width="15" Height="15" Margin="0,0,6,0"><Path Data="{StaticResource IconBolt}" Fill="{DynamicResource GreenBrush}"/></Viewbox>
+                            <TextBlock Text="一键查用量"/>
+                        </StackPanel>
+                    </Button>
+                    <Button Command="{Binding SmartSwitchCommand}" Style="{StaticResource ToolbarButton}" MinHeight="34"
+                            AutomationProperties.Name="推荐切号" ToolTip="自动切换到当前 5h 余量最高的已授权有效账号">
+                        <StackPanel Orientation="Horizontal">
+                            <Viewbox Width="15" Height="15" Margin="0,0,6,0"><Path Data="{StaticResource IconStar}" Fill="{DynamicResource AmberBrush}"/></Viewbox>
+                            <TextBlock Text="推荐切号"/>
+                        </StackPanel>
+                    </Button>
+
+                    <!-- 左键弹出保活面板（不再靠右键猜） -->
+                    <Button x:Name="KeepAliveButton" Style="{StaticResource ToolbarButton}" MinHeight="34"
+                            AutomationProperties.Name="定时保活" Click="KeepAliveButton_Click" ToolTip="{Binding KeepAliveHint}">
+                        <StackPanel Orientation="Horizontal">
+                            <Ellipse Width="7" Height="7" Margin="0,0,6,0" VerticalAlignment="Center">
+                                <Ellipse.Style>
+                                    <Style TargetType="Ellipse">
+                                        <Setter Property="Fill" Value="{DynamicResource MutedBrush}"/>
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding IsKeepAliveEnabled}" Value="True">
+                                                <Setter Property="Fill" Value="{DynamicResource GreenBrush}"/>
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </Ellipse.Style>
+                            </Ellipse>
+                            <TextBlock Text="{Binding KeepAliveText}" VerticalAlignment="Center"/>
+                            <Path Data="{StaticResource IconChevronDown}" Fill="{DynamicResource MutedBrush}"
+                                  Stretch="Uniform" Width="10" Height="10" Margin="6,1,0,0" VerticalAlignment="Center"/>
+                        </StackPanel>
+                    </Button>
+                    <Popup x:Name="KeepAlivePopup" PlacementTarget="{Binding ElementName=KeepAliveButton}"
+                           Placement="Bottom" StaysOpen="False" AllowsTransparency="True">
+                        <Border Background="{DynamicResource SurfaceBrush}" BorderBrush="{DynamicResource BorderBrush}"
+                                BorderThickness="1" CornerRadius="8" Padding="14" Width="260" Margin="0,4,0,0">
+                            <StackPanel>
+                                <DockPanel>
+                                    <Button DockPanel.Dock="Right" Command="{Binding ToggleKeepAliveCommand}"
+                                            Style="{StaticResource ModernButton}" MinHeight="26" MinWidth="56" Padding="8,2" FontSize="11">
+                                        <Button.Template>
+                                            <ControlTemplate TargetType="Button">
+                                                <Border x:Name="Bd" CornerRadius="12" Padding="10,3" Background="{DynamicResource SurfaceRaisedBrush}"
+                                                        BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1">
+                                                    <TextBlock x:Name="Lbl" Text="已关闭" FontSize="11" Foreground="{DynamicResource MutedBrush}"/>
+                                                </Border>
+                                                <ControlTemplate.Triggers>
+                                                    <DataTrigger Binding="{Binding IsKeepAliveEnabled}" Value="True">
+                                                        <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource GreenBrush}"/>
+                                                        <Setter TargetName="Lbl" Property="Text" Value="已开启"/>
+                                                        <Setter TargetName="Lbl" Property="Foreground" Value="{DynamicResource GreenBrush}"/>
+                                                    </DataTrigger>
+                                                </ControlTemplate.Triggers>
+                                            </ControlTemplate>
+                                        </Button.Template>
+                                    </Button>
+                                    <TextBlock Text="定时保活" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                                </DockPanel>
+                                <TextBlock Text="刷新间隔" Style="{StaticResource MutedText}" FontSize="11" Margin="0,10,0,6"/>
+                                <UniformGrid Columns="4">
+                                    <Button Content="6h" Command="{Binding SetKeepAliveIntervalCommand}" CommandParameter="6" Style="{StaticResource CardAction}" MinWidth="0" Margin="0,0,4,0"/>
+                                    <Button Content="8h" Command="{Binding SetKeepAliveIntervalCommand}" CommandParameter="8" Style="{StaticResource CardAction}" MinWidth="0" Margin="0,0,4,0"/>
+                                    <Button Content="12h" Command="{Binding SetKeepAliveIntervalCommand}" CommandParameter="12" Style="{StaticResource CardAction}" MinWidth="0" Margin="0,0,4,0"/>
+                                    <Button Content="24h" Command="{Binding SetKeepAliveIntervalCommand}" CommandParameter="24" Style="{StaticResource CardAction}" MinWidth="0" Margin="0"/>
+                                </UniformGrid>
+                                <Border BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,1,0,0" Margin="0,10,0,0" Padding="0,8,0,0">
+                                    <TextBlock Text="{Binding KeepAliveHint}" Style="{StaticResource MutedText}" FontSize="11" TextWrapping="Wrap" LineHeight="17"/>
+                                </Border>
+                            </StackPanel>
+                        </Border>
+                    </Popup>
+                </StackPanel>
+
+                <!-- 右侧：搜索 + 套餐筛选 + 卡片/列表视图切换 -->
+                <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
+                    <Grid Width="210">
+                        <TextBox Text="{Binding SearchText, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource ModernTextBox}"
+                                 MinHeight="34" Padding="32,6,10,6" ToolTip="搜索邮箱、备注或套餐"/>
+                        <Viewbox Width="15" Height="15" HorizontalAlignment="Left" Margin="10,0,0,0" IsHitTestVisible="False">
+                            <Path Data="{StaticResource IconSearch}" Fill="{DynamicResource MutedBrush}"/>
+                        </Viewbox>
+                    </Grid>
+                    <ComboBox x:Name="PlanFilterBox" Width="96" Margin="8,0,0,0" MinHeight="34"
+                              Style="{StaticResource ModernComboBox}"
+                              ItemsSource="{Binding PlanFilterOptions}"
+                              SelectedItem="{Binding SelectedPlanFilter, UpdateSourceTrigger=PropertyChanged}"
+                              AutomationProperties.Name="按套餐筛选" AutomationProperties.AutomationId="PlanFilterBox"
+                              ToolTip="按套餐筛选；「未知」= 从未查过用量的账号"/>
+                    <Border Background="{DynamicResource InputBrush}" BorderBrush="{DynamicResource BorderBrush}"
+                            BorderThickness="1" CornerRadius="6" Padding="2" Margin="8,0,0,0">
+                        <StackPanel Orientation="Horizontal">
+                            <RadioButton GroupName="ViewMode" Style="{StaticResource ViewToggleButton}" ToolTip="卡片视图"
+                                         IsChecked="{Binding IsCompactListView, Converter={StaticResource InverseBoolean}}">
+                                <Path Data="{StaticResource IconGrid}" Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=RadioButton}}"
+                                      Stretch="Uniform" Width="13" Height="13"/>
+                            </RadioButton>
+                            <RadioButton GroupName="ViewMode" Style="{StaticResource ViewToggleButton}" ToolTip="紧凑列表视图"
+                                         IsChecked="{Binding IsCompactListView, Mode=TwoWay}">
+                                <Path Data="{StaticResource IconList}" Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=RadioButton}}"
+                                      Stretch="Uniform" Width="13" Height="13"/>
+                            </RadioButton>
+                        </StackPanel>
+                    </Border>
+                </StackPanel>
+            </Grid>
+        </Border>
+
+        <!-- Row 2：页面内容 -->
+        <Grid Grid.Row="2">
+            <!-- 官方账号页 -->
+            <Grid x:Name="OfficialPage">
+                <!-- 卡片视图 -->
+                <AdornerDecorator Visibility="{Binding IsCompactListView, Converter={StaticResource BoolToVisibility}, ConverterParameter=Invert}">
+                    <ScrollViewer x:Name="CardsScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Padding="12"
+                                  AllowDrop="True" PreviewDragOver="Cards_PreviewDragOver" PreviewDrop="Cards_PreviewDrop"
+                                  PreviewDragLeave="Cards_PreviewDragLeave">
+                        <ItemsControl x:Name="AccountsItems" ItemsSource="{Binding AccountsView}" ItemTemplate="{StaticResource AccountCardTemplate}">
+                            <ItemsControl.ItemsPanel>
+                                <ItemsPanelTemplate>
+                                    <infra:ResponsiveGridPanel Breakpoint="1120" Gap="12"/>
+                                </ItemsPanelTemplate>
+                            </ItemsControl.ItemsPanel>
+                        </ItemsControl>
+                    </ScrollViewer>
+                </AdornerDecorator>
+
+                <!-- 紧凑列表视图 -->
+                <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto" Padding="16"
+                              Visibility="{Binding IsCompactListView, Converter={StaticResource BoolToVisibility}}">
+                    <Border BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1" CornerRadius="8" Background="{DynamicResource SurfaceBrush}">
+                        <StackPanel>
+                            <Border Background="{DynamicResource SurfaceRaisedBrush}" BorderBrush="{DynamicResource BorderBrush}"
+                                    BorderThickness="0,0,0,1" Padding="12,8" CornerRadius="8,8,0,0">
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="2.2*"/>
+                                        <ColumnDefinition Width="90"/>
+                                        <ColumnDefinition Width="150"/>
+                                        <ColumnDefinition Width="150"/>
+                                        <ColumnDefinition Width="155"/>
+                                        <ColumnDefinition Width="205"/>
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Grid.Column="0" Text="账号 / 备注" Style="{StaticResource SectionLabel}" FontSize="11"/>
+                                    <TextBlock Grid.Column="1" Text="套餐" Style="{StaticResource SectionLabel}" FontSize="11"/>
+                                    <TextBlock Grid.Column="2" Text="5h 余量" Style="{StaticResource SectionLabel}" FontSize="11"/>
+                                    <TextBlock Grid.Column="3" Text="每周余量" Style="{StaticResource SectionLabel}" FontSize="11"/>
+                                    <TextBlock Grid.Column="4" Text="验证码（点击复制）" Style="{StaticResource SectionLabel}" FontSize="11"/>
+                                    <TextBlock Grid.Column="5" Text="操作" Style="{StaticResource SectionLabel}" FontSize="11" HorizontalAlignment="Right"/>
+                                </Grid>
+                            </Border>
+                            <ItemsControl ItemsSource="{Binding AccountsView}" ItemTemplate="{StaticResource AccountListRowTemplate}"/>
+                        </StackPanel>
+                    </Border>
+                </ScrollViewer>
+            </Grid>
+
+            <!-- 第三方模型页 -->
             <ContentControl x:Name="ThirdPartyPageHost" Visibility="Collapsed" Padding="16"/>
         </Grid>
 
-        <Border Grid.Row="3" Background="{DynamicResource SurfaceBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,1,0,0" Padding="14,0">
+        <!-- Row 3：底部状态栏（非阻塞进度条 + 切换后自动重启总开关 + 计数） -->
+        <Border Grid.Row="3" Background="{DynamicResource SurfaceBrush}" BorderBrush="{DynamicResource BorderBrush}"
+                BorderThickness="0,1,0,0" Padding="16,0">
             <Grid>
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="*"/>
                     <ColumnDefinition Width="Auto"/>
                     <ColumnDefinition Width="Auto"/>
                 </Grid.ColumnDefinitions>
-                <DockPanel>
-                    <Button DockPanel.Dock="Left" Content="重新加载" Command="{Binding InitializeCommand}"
+                <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
+                    <Button Content="重新加载" Command="{Binding InitializeCommand}"
                             Visibility="{Binding AccountLoadFailed, Converter={StaticResource BoolToVisibility}}"
                             Style="{StaticResource FlatFieldButton}" Margin="0,0,8,0"/>
-                    <TextBlock Text="{Binding StatusText}" Style="{StaticResource MutedText}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
-                </DockPanel>
-                <Button Grid.Column="1" Command="{Binding OpenExportsFolderCommand}" Style="{StaticResource FlatFieldButton}"
-                        VerticalAlignment="Center" Margin="12,0,14,0"
-                        ToolTip="{Binding ExportsDirectory}"
-                        AutomationProperties.Name="打开导出目录">
-                    <StackPanel Orientation="Horizontal">
-                        <Viewbox Width="14" Height="14" Margin="0,0,6,0"><Path Data="{StaticResource IconFolder}" Fill="{DynamicResource MutedBrush}"/></Viewbox>
-                        <TextBlock Text="{Binding ExportsDirectory}" Style="{StaticResource MutedText}" TextTrimming="CharacterEllipsis" MaxWidth="420"/>
-                    </StackPanel>
-                </Button>
+                    <TextBlock Text="{Binding StatusText}" Style="{StaticResource MutedText}" VerticalAlignment="Center"
+                               TextTrimming="CharacterEllipsis" MaxWidth="620"/>
+                    <ProgressBar Width="120" Height="5" Maximum="100" Value="{Binding QueryAllProgress}"
+                                 Margin="12,0,0,0" VerticalAlignment="Center" Style="{StaticResource ModernProgressBar}"
+                                 Visibility="{Binding IsQueryingAll, Converter={StaticResource BoolToVisibility}}"/>
+                </StackPanel>
+
+                <CheckBox Grid.Column="1" Content="切换后自动重启 Codex" IsChecked="{Binding AutoRestartCodex, Mode=TwoWay}"
+                          Foreground="{DynamicResource TextBrush}" FontSize="12" VerticalAlignment="Center"
+                          Margin="14,0,18,0" Cursor="Hand"
+                          ToolTip="开启后，切换官方账号、推荐切号或启用第三方模型会自动重启 Codex"/>
+
                 <TextBlock Grid.Column="2" VerticalAlignment="Center" Style="{StaticResource MutedText}">
                     <Run Text="可见 "/><Run Text="{Binding VisibleAccountCount, Mode=OneWay}"/><Run Text=" · 无效 "/><Run Text="{Binding InvalidAccountCount, Mode=OneWay}"/>
                 </TextBlock>
             </Grid>
         </Border>
 
+        <!-- Toast 提示 -->
         <Border Grid.RowSpan="4" HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="0,0,22,52"
                 Style="{StaticResource ToastBorder}" Visibility="{Binding IsToastVisible, Converter={StaticResource BoolToVisibility}}">
             <TextBlock Text="{Binding ToastMessage}" FontWeight="SemiBold" MaxWidth="480" TextWrapping="Wrap"/>
         </Border>
 
+        <!-- 关键配置写入/初始加载时的忙碌遮罩（一键查用量不再触发此遮罩） -->
         <Border Grid.RowSpan="4" Background="{DynamicResource ScrimBrush}" Visibility="{Binding IsBusy, Converter={StaticResource BoolToVisibility}}">
             <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center">
                 <ProgressBar Width="180" Height="6" IsIndeterminate="True" Style="{StaticResource ModernProgressBar}"/>

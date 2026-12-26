@@ -16,6 +16,8 @@ public static class ThemeService
     private static string? _preferencesPath;
 
     public static bool IsDark { get; private set; } = true;
+    public static bool AutoRestartCodex { get; private set; } = true;
+    public static bool CompactListView { get; private set; }
 
     // The label describes the action a theme toggle performs.
     public static string ThemeLabel => IsDark ? "浅色模式" : "深色模式";
@@ -28,12 +30,19 @@ public static class ThemeService
         _preferencesPath = Path.Combine(Path.GetFullPath(dataRoot), PreferencesFileName);
 
         var isDark = true;
+        var autoRestartCodex = true;
+        var compactListView = false;
         try
         {
             if (File.Exists(_preferencesPath))
             {
                 var preferences = JsonSerializer.Deserialize<WpfPreferences>(File.ReadAllText(_preferencesPath));
-                isDark = !string.Equals(preferences?.Theme, "Light", StringComparison.OrdinalIgnoreCase);
+                if (preferences is not null)
+                {
+                    isDark = !string.Equals(preferences.Theme, "Light", StringComparison.OrdinalIgnoreCase);
+                    autoRestartCodex = preferences.AutoRestartCodex;
+                    compactListView = preferences.CompactListView;
+                }
             }
         }
         catch (JsonException)
@@ -49,12 +58,28 @@ public static class ThemeService
             // Keep the default theme when preferences cannot be read.
         }
 
+        AutoRestartCodex = autoRestartCodex;
+        CompactListView = compactListView;
         Apply(isDark);
     }
 
     public static void Toggle()
     {
         Apply(!IsDark);
+        Save();
+    }
+
+    public static void SetAutoRestartCodex(bool value)
+    {
+        if (AutoRestartCodex == value) return;
+        AutoRestartCodex = value;
+        Save();
+    }
+
+    public static void SetCompactListView(bool value)
+    {
+        if (CompactListView == value) return;
+        CompactListView = value;
         Save();
     }
 
@@ -110,7 +135,12 @@ public static class ThemeService
             Directory.CreateDirectory(directory);
             var temporaryPath = _preferencesPath + ".tmp";
             File.WriteAllText(temporaryPath, JsonSerializer.Serialize(
-                new WpfPreferences { Theme = IsDark ? "Dark" : "Light" }, JsonOptions));
+                new WpfPreferences
+                {
+                    Theme = IsDark ? "Dark" : "Light",
+                    AutoRestartCodex = AutoRestartCodex,
+                    CompactListView = CompactListView
+                }, JsonOptions));
             File.Move(temporaryPath, _preferencesPath, true);
         }
         catch (IOException)
@@ -126,5 +156,7 @@ public static class ThemeService
     private sealed class WpfPreferences
     {
         public string Theme { get; init; } = "Dark";
+        public bool AutoRestartCodex { get; init; } = true;
+        public bool CompactListView { get; init; }
     }
 }

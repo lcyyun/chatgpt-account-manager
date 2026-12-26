@@ -1,0 +1,279 @@
+using System.Reflection;
+using GptPlusManager.Core.Codex;
+using GptPlusManager.Core.Services;
+using GptPlusManager.Wpf.Infrastructure;
+using GptPlusManager.Wpf.Services;
+using GptPlusManager.Wpf.ViewModels;
+using Xunit;
+
+namespace GptPlusManager.Wpf.Tests;
+
+public sealed class UxRedesignViewModelTests
+{
+    private static AccountSnapshot Snapshot(
+        string email,
+        bool isAuthorized = false,
+        bool isInvalid = false,
+        bool isCurrentCodex = false,
+        bool hasPrimary = false,
+        double primaryUsed = 0,
+        bool hasSecondary = false,
+        double secondaryUsed = 0,
+        string plan = "",
+        int resetCredits = 0) =>
+        new(Guid.NewGuid(), email, "pw", "JBSWY3DPEHPK3PXP", null, "", plan,
+            null, isAuthorized, isInvalid, isCurrentCodex, hasPrimary, hasSecondary,
+            primaryUsed, secondaryUsed, "5小时窗口", "每周窗口", null, null, resetCredits, "");
+
+    [Fact]
+    public void AccountViewModel_DynamicPrimaryStates_TransitionCorrectly()
+    {
+        var state = new FakeAccountService();
+        var card = new AccountViewModel(
+            Snapshot("user@example.test"),
+            state.CreateProxy(),
+            new NoOpUiService(),
+            _ => Task.CompletedTask, _ => Task.CompletedTask, _ => { }, _ => { }, _ => { }, (_, _) => { });
+
+        Assert.True(card.ShowAuthorizePrimary);
+        Assert.False(card.ShowSwitchPrimary);
+        Assert.False(card.ShowCurrentQueryPrimary);
+        Assert.Equal("未授权", card.StatusBadgeText);
+
+        card.IsAuthorized = true;
+        Assert.False(card.ShowAuthorizePrimary);
+        Assert.True(card.ShowSwitchPrimary);
+        Assert.False(card.ShowCurrentQueryPrimary);
+        Assert.Equal("已授权", card.StatusBadgeText);
+
+        card.IsCurrentCodex = true;
+        Assert.False(card.ShowSwitchPrimary);
+        Assert.True(card.ShowCurrentQueryPrimary);
+        Assert.Equal("● 使用中", card.StatusBadgeText);
+
+        card.ResetCreditsAvailable = 2;
+        Assert.True(card.HasResetCredits);
+        Assert.Equal("兑换重置卡 (2)", card.CompactResetCreditLabel);
+
+        card.IsInvalid = true;
+        Assert.False(card.ShowAuthorizePrimary);
+        Assert.False(card.ShowSwitchPrimary);
+        Assert.False(card.ShowCurrentQueryPrimary);
+        Assert.Equal("无效", card.StatusBadgeText);
+    }
+
+    [Fact]
+    public async Task AuthorizationSuccess_AutoQueriesUsage_AndFailureDoesNotBreakAuth()
+    {
+        var fake = new FakeAccountService
+        {
+            AuthCompletionResult = new AuthResult(true, false, "授权成功", false),
+            UsageToReturn = new UsageSnapshot("plus", true, true, 25, 40, "5小时窗口", "每周窗口", null, null, null, 1, false)
+        };
+        var toasts = new List<string>();
+        var card = new AccountViewModel(
+            Snapshot("auto@example.test"),
+            fake.CreateProxy(),
+            new NoOpUiService(),
+            _ => Task.CompletedTask, _ => Task.CompletedTask, _ => { }, _ => { }, _ => { }, (msg, _) => toasts.Add(msg));
+
+        await card.AuthorizeCommand.ExecuteAsync(null);
+        Assert.True(card.IsAuthorized);
+        Assert.Equal(1, fake.QueryUsageCalls);
+        Assert.Equal("plus", card.PlanName);
+        Assert.Equal(75, card.PrimaryRemaining);
+        Assert.Equal(1, card.ResetCreditsAvailable);
+        Assert.Contains(toasts, t => t.Contains("已自动更新用量"));
+
+        // 查用量失败不应破坏授权成功状态
+        var failingFake = new FakeAccountService
+        {
+            AuthCompletionResult = new AuthResult(true, false, "授权成功", false),
+            QueryUsageError = new InvalidOperationException("网络抖动")
+        };
+        var card2 = new AccountViewModel(
+            Snapshot("auto2@example.test"),
+            failingFake.CreateProxy(),
+            new NoOpUiService(),
+            _ => Task.CompletedTask, _ => Task.CompletedTask, _ => { }, _ => { }, _ => { }, (_, _) => { });
+
+        await card2.AuthorizeCommand.ExecuteAsync(null);
+        Assert.True(card2.IsAuthorized);
+        Assert.Equal(1, failingFake.QueryUsageCalls);
+    }
+
+    [Fact]
+    public async Task SmartSwitch_SelectsHighestRemaining_SwitchesBackFromThirdParty_AndRespectsAutoRestart()
+    {
+        var low = Snapshot("low@example.test", isAuthorized: true, isCurrentCodex: true, hasPrimary: true, primaryUsed: 80, plan: "plus");
+        var best = Snapshot("best@example.test", isAuthorized: true, isCurrentCodex: false, hasPrimary: true, primaryUsed: 10, plan: "pro");
+        var accountFake = new FakeAccountService { Accounts = [low, best] };
+        var providerFake = new FakeProviderService { Mode = CodexRoutingMode.ThirdParty };
+
+        using var vm = new MainViewModel(accountFake.CreateProxy(), providerFake.CreateProxy(), new NoOpUiService());
+        vm.AutoRestartCodex = true;
+        await vm.InitializeCommand.ExecuteAsync(null);
+        vm.UpdateRoutingStatus(CodexRoutingMode.ThirdParty, "OpenRouter", "gpt-5.4");
+        Assert.True(vm.IsThirdPartyMode);
+        Assert.Contains("OpenRouter", vm.CodexStatusText);
+
+        await vm.SmartSwitchCommand.ExecuteAsync(null);
+
+        Assert.Equal(best.Id, accountFake.SwitchedAccountId);
+        Assert.Equal(1, providerFake.ApplyOfficialCalls);
+        Assert.Equal(1, accountFake.RestartCodexCalls);
+        Assert.True(vm.IsOfficialMode);
+        Assert.Contains("best@example.test", vm.CodexStatusText);
+
+        // 关闭自动重启后切换不再调用 RestartCodexAsync
+        vm.AutoRestartCodex = false;
+        var lowVm = vm.Accounts.Single(a => a.Id == low.Id);
+        await lowVm.SwitchCodexCommand.ExecuteAsync(null);
+        Assert.Equal(low.Id, accountFake.SwitchedAccountId);
+        Assert.Equal(1, accountFake.RestartCodexCalls);
+    }
+
+    [Fact]
+    public async Task QueryAll_IsNonBlocking_SetsIsQueryingAllWithoutGlobalBusy()
+    {
+        var gate = new TaskCompletionSource<UsageSnapshot>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var fake = new FakeAccountService
+        {
+            Accounts = [Snapshot("a@example.test", isAuthorized: true, hasPrimary: true, primaryUsed: 50, plan: "plus")],
+            PendingUsage = gate
+        };
+        var providerFake = new FakeProviderService();
+        using var vm = new MainViewModel(fake.CreateProxy(), providerFake.CreateProxy(), new NoOpUiService());
+        await vm.InitializeCommand.ExecuteAsync(null);
+
+        var run = vm.QueryAllCommand.ExecuteAsync(null);
+        Assert.True(vm.IsQueryingAll);
+        Assert.False(vm.IsBusy);
+
+        gate.SetResult(new UsageSnapshot("plus", true, false, 20, 0, "5小时窗口", "每周窗口", null, null, null, 0, false));
+        await run;
+
+        Assert.False(vm.IsQueryingAll);
+        Assert.False(vm.IsBusy);
+        Assert.Equal(80, vm.Accounts[0].PrimaryRemaining);
+    }
+
+    private sealed class NoOpUiService : IUiService
+    {
+        public void CopyText(string text) { }
+        public bool Confirm(string title, string message) => true;
+        public bool Ask(string title, string message) => false;
+        public void Info(string title, string message) { }
+        public string? PickImportFile(string initialDirectory, IReadOnlyList<string> suggestedFiles) => null;
+        public void RevealInExplorer(string path) { }
+        public void OpenUrl(string url) { }
+    }
+
+    private sealed class FakeSession(AuthResult result) : IAccountAuthorizationSession
+    {
+        public Uri AuthorizationUri => new("https://example.test/authorize");
+        public Task<AuthResult> Completion => Task.FromResult(result);
+        public bool OpenPrivateWindow() => true;
+        public void Cancel() { }
+        public void Dispose() { }
+    }
+
+    public class AccountServiceProxy : DispatchProxy
+    {
+        internal FakeAccountService Owner { get; set; } = null!;
+
+        protected override object? Invoke(MethodInfo? targetMethod, object?[]? args) => targetMethod?.Name switch
+        {
+            nameof(IAccountManagerService.GenerateTotp) => "123456",
+            nameof(IAccountManagerService.LoadAccountsAsync) => Task.FromResult<IReadOnlyList<AccountSnapshot>>(Owner.Accounts),
+            nameof(IAccountManagerService.GetCurrentCodexEmailAsync) => Task.FromResult<string?>(Owner.Accounts.FirstOrDefault(x => x.IsCurrentCodex)?.Email),
+            nameof(IAccountManagerService.StartAuthorization) => new FakeSession(Owner.AuthCompletionResult),
+            nameof(IAccountManagerService.QueryUsageAsync) => Owner.HandleQueryUsage(),
+            nameof(IAccountManagerService.SwitchCodexAsync) => Owner.HandleSwitch((Guid)args![0]!),
+            nameof(IAccountManagerService.RestartCodexAsync) => Owner.HandleRestart(),
+            "get_" + nameof(IAccountManagerService.KeepAlive) => Owner.KeepAlive,
+            "get_" + nameof(IAccountManagerService.ExportsDirectory) => Path.GetTempPath(),
+            nameof(IDisposable.Dispose) => null,
+            _ => throw new NotSupportedException(targetMethod?.Name)
+        };
+    }
+
+    internal sealed class FakeAccountService
+    {
+        public IReadOnlyList<AccountSnapshot> Accounts { get; set; } = [];
+        public AuthResult AuthCompletionResult { get; set; } = new(true, false, "授权成功", false);
+        public UsageSnapshot UsageToReturn { get; set; } = new("plus", true, false, 10, 0, "5小时窗口", "每周窗口", null, null, null, 0, false);
+        public Exception? QueryUsageError { get; set; }
+        public TaskCompletionSource<UsageSnapshot>? PendingUsage { get; set; }
+        public int QueryUsageCalls { get; private set; }
+        public Guid? SwitchedAccountId { get; private set; }
+        public int RestartCodexCalls { get; private set; }
+        public KeepAliveService KeepAlive { get; }
+
+        public FakeAccountService()
+        {
+            var dir = Directory.CreateTempSubdirectory("GptPlusManager.UxTest-");
+            KeepAlive = new KeepAliveService(new GptPlusManager.Core.Persistence.SettingsRepository(new GptPlusManager.Core.Persistence.AppPaths(dir.FullName)));
+        }
+
+        public IAccountManagerService CreateProxy()
+        {
+            var proxy = DispatchProxy.Create<IAccountManagerService, AccountServiceProxy>();
+            ((AccountServiceProxy)proxy).Owner = this;
+            return proxy;
+        }
+
+        public Task<UsageSnapshot> HandleQueryUsage()
+        {
+            QueryUsageCalls++;
+            if (QueryUsageError is not null) return Task.FromException<UsageSnapshot>(QueryUsageError);
+            if (PendingUsage is not null) return PendingUsage.Task;
+            return Task.FromResult(UsageToReturn);
+        }
+
+        public Task HandleSwitch(Guid id)
+        {
+            SwitchedAccountId = id;
+            return Task.CompletedTask;
+        }
+
+        public Task HandleRestart()
+        {
+            RestartCodexCalls++;
+            return Task.CompletedTask;
+        }
+    }
+
+    public class ProviderServiceProxy : DispatchProxy
+    {
+        internal FakeProviderService Owner { get; set; } = null!;
+
+        protected override object? Invoke(MethodInfo? targetMethod, object?[]? args) => targetMethod?.Name switch
+        {
+            nameof(IProviderManagerService.GetStatusAsync) => Task.FromResult(new CodexConfigSnapshot { Mode = Owner.Mode }),
+            nameof(IProviderManagerService.ApplyOfficialAsync) => Owner.HandleApplyOfficial(),
+            nameof(IDisposable.Dispose) => null,
+            _ => throw new NotSupportedException(targetMethod?.Name)
+        };
+    }
+
+    internal sealed class FakeProviderService
+    {
+        public CodexRoutingMode Mode { get; set; } = CodexRoutingMode.Official;
+        public int ApplyOfficialCalls { get; private set; }
+
+        public IProviderManagerService CreateProxy()
+        {
+            var proxy = DispatchProxy.Create<IProviderManagerService, ProviderServiceProxy>();
+            ((ProviderServiceProxy)proxy).Owner = this;
+            return proxy;
+        }
+
+        public Task<string?> HandleApplyOfficial()
+        {
+            ApplyOfficialCalls++;
+            Mode = CodexRoutingMode.Official;
+            return Task.FromResult<string?>(null);
+        }
+    }
+}

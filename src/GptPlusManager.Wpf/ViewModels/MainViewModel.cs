@@ -36,13 +36,19 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         RestoreConfigCommand = new AsyncRelayCommand(RestoreConfigAsync, () => !IsBusy);
         ApplyProviderCommand = new AsyncRelayCommand(ApplyProviderAsync, () => !IsBusy);
         OpenExportsFolderCommand = new RelayCommand(OpenExportsFolder);
-        QueryAllCommand = new AsyncRelayCommand(QueryAllAsync, () => !IsBusy && !_service.KeepAlive.IsRunning && Accounts.Count > 0);
+        QueryAllCommand = new AsyncRelayCommand(QueryAllAsync, () => !IsBusy && !IsQueryingAll && !_service.KeepAlive.IsRunning && Accounts.Count > 0);
+        SmartSwitchCommand = new AsyncRelayCommand(SmartSwitchAsync, () => !IsBusy && Accounts.Any(x => x.IsAuthorized && !x.IsInvalid));
+        SwitchBackToOfficialCommand = new AsyncRelayCommand(SwitchBackToOfficialAsync, () => !IsBusy);
         RestartCodexCommand = new AsyncRelayCommand(RestartCodexAsync, () => !IsBusy);
         ToggleKeepAliveCommand = new AsyncRelayCommand(ToggleKeepAliveAsync, () => !IsBusy);
         SetKeepAliveIntervalCommand = new AsyncRelayCommand<string>(SetKeepAliveIntervalAsync, _ => !IsBusy);
         ToggleThemeCommand = new RelayCommand(ToggleTheme);
+        SetCardViewCommand = new RelayCommand(() => IsCompactListView = false);
+        SetListViewCommand = new RelayCommand(() => IsCompactListView = true);
         CheckUpdateCommand = new AsyncRelayCommand(() => CheckUpdateAsync(interactive: true), () => !IsBusy);
         ThemeLabel = ThemeService.ThemeLabel;
+        _autoRestartCodex = ThemeService.AutoRestartCodex;
+        _isCompactListView = ThemeService.CompactListView;
         _clock = new DispatcherTimer(TimeSpan.FromSeconds(1), DispatcherPriority.Background, OnClockTick, Dispatcher.CurrentDispatcher);
         _clock.Start();
         OnClockTick(this, EventArgs.Empty);
@@ -54,6 +60,8 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     [ObservableProperty] private string _searchText = string.Empty;
     [ObservableProperty] private string _selectedPlanFilter = PlanFilterAll;
     [ObservableProperty] private bool _isBusy;
+    [ObservableProperty] private bool _isQueryingAll;
+    [ObservableProperty] private double _queryAllProgress;
     [ObservableProperty] private bool _accountLoadFailed;
     [ObservableProperty] private bool _isSavingOrder;
     [ObservableProperty] private string _globalTotpCountdown = "30s";
@@ -63,8 +71,55 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     [ObservableProperty] private bool _isToastVisible;
     [ObservableProperty] private bool _isToastError;
     [ObservableProperty] private string _toastMessage = string.Empty;
+    [ObservableProperty] private bool _autoRestartCodex = true;
+    [ObservableProperty] private bool _isCompactListView;
+    [ObservableProperty] private bool _hasUpdateAvailable;
+    [ObservableProperty] private string _latestUpdateVersion = string.Empty;
+    [ObservableProperty] private CodexRoutingMode _routingMode = CodexRoutingMode.Official;
+    [ObservableProperty] private string _activeProviderDisplayName = string.Empty;
+    [ObservableProperty] private string _activeThirdPartyModel = string.Empty;
 
-    public bool CanReorder => string.IsNullOrWhiteSpace(SearchText) && SelectedPlanFilter == PlanFilterAll && !IsBusy && !IsSavingOrder;
+    public bool IsThirdPartyMode => RoutingMode == CodexRoutingMode.ThirdParty;
+    public bool IsOfficialMode => RoutingMode == CodexRoutingMode.Official;
+    public bool IsKeepAliveEnabled => _service.KeepAlive.Enabled;
+    public double KeepAliveIntervalHours => _service.KeepAlive.IntervalHours;
+    public string UpdateMenuHeader => HasUpdateAvailable && !string.IsNullOrWhiteSpace(LatestUpdateVersion)
+        ? $"检查更新（发现 {LatestUpdateVersion}）"
+        : "检查更新";
+
+    public string CodexStatusText
+    {
+        get
+        {
+            if (IsThirdPartyMode)
+            {
+                var provider = string.IsNullOrWhiteSpace(ActiveProviderDisplayName)
+                    ? "自定义供应商"
+                    : ActiveProviderDisplayName;
+                var modelSuffix = string.IsNullOrWhiteSpace(ActiveThirdPartyModel)
+                    ? string.Empty
+                    : $"（{ActiveThirdPartyModel}）";
+                return $"Codex：第三方 · {provider}{modelSuffix}";
+            }
+
+            var current = Accounts.FirstOrDefault(x => x.IsCurrentCodex && !x.IsInvalid);
+            if (current is null)
+            {
+                return "Codex：官方模式";
+            }
+
+            return current.HasPrimaryUsage
+                ? $"Codex：官方 · {current.Email}（{current.PlanDisplayName} · 5h 剩 {current.PrimaryRemaining:0}%）"
+                : $"Codex：官方 · {current.Email}";
+        }
+    }
+
+    public bool CanReorder => string.IsNullOrWhiteSpace(SearchText)
+        && SelectedPlanFilter == PlanFilterAll
+        && !IsCompactListView
+        && !IsBusy
+        && !IsQueryingAll
+        && !IsSavingOrder;
     public int VisibleAccountCount => AccountsView.Cast<object>().Count();
     public int InvalidAccountCount => Accounts.Count(x => x.IsInvalid);
     public string KeepAliveText => !_service.KeepAlive.Enabled ? "保活：关" :
@@ -76,7 +131,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             var plan = _service.KeepAlive;
             var last = plan.LastRun?.ToLocalTime().ToString("MM-dd HH:mm") ?? "暂无记录";
             var next = plan.NextRun?.ToLocalTime().ToString("MM-dd HH:mm") ?? "已关闭";
-            return $"仅在程序运行时检查已授权账号。右键设置间隔。\n上次执行 {last}　下次执行 {next}";
+            return $"仅在程序运行时静默刷新已授权账号\n上次执行：{last}\n下次执行：{next}";
         }
     }
 
@@ -97,17 +152,32 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     /// <summary>
     /// 工具栏按已选中的路由模式应用修改。切回官方由单选按钮执行。
     /// </summary>
-    public string ApplyProviderLabel => _routingMode == CodexRoutingMode.Official
-        ? "应用并重启 Codex"
+    public string ApplyProviderLabel => RoutingMode == CodexRoutingMode.Official
+        ? "启用并重启 Codex"
         : "重新应用并重启";
 
-    private CodexRoutingMode _routingMode = CodexRoutingMode.Official;
-
     /// <summary>由 MainWindow 在 ProviderPage 报告模式变化时调用。</summary>
-    public void SetRoutingMode(CodexRoutingMode mode)
+    public void SetRoutingMode(CodexRoutingMode mode) => UpdateRoutingStatus(mode);
+
+    /// <summary>同步全局 Codex 路由模式、供应商名与模型名。</summary>
+    public void UpdateRoutingStatus(CodexRoutingMode mode, string? providerName = null, string? model = null)
     {
-        if (_routingMode == mode) return;
-        _routingMode = mode;
+        RoutingMode = mode;
+        if (providerName is not null) ActiveProviderDisplayName = providerName;
+        if (model is not null) ActiveThirdPartyModel = model;
+        if (mode == CodexRoutingMode.Official)
+        {
+            ActiveProviderDisplayName = string.Empty;
+            ActiveThirdPartyModel = string.Empty;
+        }
+        NotifyRoutingStatus();
+    }
+
+    private void NotifyRoutingStatus()
+    {
+        OnPropertyChanged(nameof(IsThirdPartyMode));
+        OnPropertyChanged(nameof(IsOfficialMode));
+        OnPropertyChanged(nameof(CodexStatusText));
         OnPropertyChanged(nameof(ApplyProviderLabel));
     }
 
@@ -129,15 +199,32 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     public ProviderPage? ProviderPage { get; set; }
     public IRelayCommand OpenExportsFolderCommand { get; }
     public IAsyncRelayCommand QueryAllCommand { get; }
+    public IAsyncRelayCommand SmartSwitchCommand { get; }
+    public IAsyncRelayCommand SwitchBackToOfficialCommand { get; }
     public IAsyncRelayCommand RestartCodexCommand { get; }
     public IAsyncRelayCommand ToggleKeepAliveCommand { get; }
     public IAsyncRelayCommand<string> SetKeepAliveIntervalCommand { get; }
     public IRelayCommand ToggleThemeCommand { get; }
+    public IRelayCommand SetCardViewCommand { get; }
+    public IRelayCommand SetListViewCommand { get; }
 
     /// <summary>与 GitHub Releases 对比版本，发现新版给出下载入口。</summary>
     public IAsyncRelayCommand CheckUpdateCommand { get; }
 
     partial void OnSearchTextChanged(string value) { AccountsView.Refresh(); NotifyCounts(); OnPropertyChanged(nameof(CanReorder)); }
+    partial void OnAutoRestartCodexChanged(bool value) => ThemeService.SetAutoRestartCodex(value);
+    partial void OnIsCompactListViewChanged(bool value)
+    {
+        ThemeService.SetCompactListView(value);
+        OnPropertyChanged(nameof(CanReorder));
+    }
+    partial void OnHasUpdateAvailableChanged(bool value) => OnPropertyChanged(nameof(UpdateMenuHeader));
+    partial void OnLatestUpdateVersionChanged(string value) => OnPropertyChanged(nameof(UpdateMenuHeader));
+    partial void OnIsQueryingAllChanged(bool value)
+    {
+        QueryAllCommand.NotifyCanExecuteChanged();
+        OnPropertyChanged(nameof(CanReorder));
+    }
     partial void OnIsBusyChanged(bool value)
     {
         InitializeCommand.NotifyCanExecuteChanged();
@@ -146,7 +233,10 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         PreviewProviderCommand.NotifyCanExecuteChanged();
         RestoreConfigCommand.NotifyCanExecuteChanged();
         ApplyProviderCommand.NotifyCanExecuteChanged();
-        QueryAllCommand.NotifyCanExecuteChanged(); RestartCodexCommand.NotifyCanExecuteChanged();
+        QueryAllCommand.NotifyCanExecuteChanged();
+        SmartSwitchCommand.NotifyCanExecuteChanged();
+        SwitchBackToOfficialCommand.NotifyCanExecuteChanged();
+        RestartCodexCommand.NotifyCanExecuteChanged();
         ToggleKeepAliveCommand.NotifyCanExecuteChanged(); CheckUpdateCommand.NotifyCanExecuteChanged();
         SetKeepAliveIntervalCommand.NotifyCanExecuteChanged();
         OnPropertyChanged(nameof(CanReorder));
@@ -156,6 +246,8 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     {
         OnPropertyChanged(nameof(KeepAliveText));
         OnPropertyChanged(nameof(KeepAliveHint));
+        OnPropertyChanged(nameof(IsKeepAliveEnabled));
+        OnPropertyChanged(nameof(KeepAliveIntervalHours));
         QueryAllCommand.NotifyCanExecuteChanged();
     }
     partial void OnIsSavingOrderChanged(bool value) => OnPropertyChanged(nameof(CanReorder));
@@ -267,13 +359,18 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
 
         if (!result.UpdateAvailable)
         {
+            HasUpdateAvailable = false;
+            LatestUpdateVersion = string.Empty;
             if (interactive) ShowToast($"已是最新版本（{current}）", false);
             return;
         }
 
+        HasUpdateAvailable = true;
+        LatestUpdateVersion = result.LatestVersion ?? string.Empty;
+
         if (!interactive)
         {
-            ShowToast($"发现新版本 {result.LatestVersion}（当前 {current}），点「检查更新」下载", false);
+            ShowToast($"发现新版本 {result.LatestVersion}（当前 {current}），可在右上角 ⚙ 菜单下载", false);
             return;
         }
 
@@ -319,7 +416,9 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         ApplyDefaultOrdering();
         OnClockTick(this, EventArgs.Empty);
         NotifyCounts();
+        NotifyRoutingStatus();
         QueryAllCommand.NotifyCanExecuteChanged();
+        SmartSwitchCommand.NotifyCanExecuteChanged();
     }
 
     private void AddAccount()
@@ -339,12 +438,17 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     {
         if (!_ui.Confirm("删除账号", $"确定删除 {account.Email}？账号数据和本地授权令牌将不再从界面访问。")) return;
         await _service.DeleteAccountAsync(account.Id); Accounts.Remove(account); NotifyCounts();
-        QueryAllCommand.NotifyCanExecuteChanged(); ShowToast("账号已删除", false);
+        NotifyRoutingStatus();
+        QueryAllCommand.NotifyCanExecuteChanged();
+        SmartSwitchCommand.NotifyCanExecuteChanged();
+        ShowToast("账号已删除", false);
     }
 
     private async Task QueryAllAsync()
     {
-        IsBusy = true;
+        if (IsQueryingAll || IsBusy) return;
+        IsQueryingAll = true;
+        QueryAllProgress = 0;
         try
         {
             var targets = Accounts.Where(x => x.IsAuthorized && !x.IsInvalid && !x.IsAuthorizing && !x.IsBusy).ToArray();
@@ -355,15 +459,113 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
                 return;
             }
             var done = 0; var failed = 0;
+            StatusText = $"正在查询用量 0/{targets.Length}（非阻塞，可继续复制与搜索）";
             foreach (var account in targets)
             {
                 if (!await account.QueryUsageFromBatchAsync()) failed++;
-                done++; StatusText = $"正在查询用量 {done}/{targets.Length}";
+                done++;
+                QueryAllProgress = Math.Round((double)done / targets.Length * 100);
+                StatusText = $"正在查询用量 {done}/{targets.Length}（非阻塞，可继续复制与搜索）";
             }
             StatusText = $"用量已刷新 · {targets.Length - failed} 成功" + (failed > 0 ? $" · {failed} 失败" : string.Empty);
+            NotifyRoutingStatus();
             ShowToast(StatusText, failed > 0);
         }
-        finally { IsBusy = false; }
+        finally
+        {
+            IsQueryingAll = false;
+            QueryAllProgress = 0;
+        }
+    }
+
+    private async Task SwitchToOfficialAccountAsync(AccountViewModel account)
+    {
+        await _service.SwitchCodexAsync(account.Id);
+        var switchedFromThirdParty = false;
+        try
+        {
+            var status = await _providers.GetStatusAsync();
+            if (status.Mode == CodexRoutingMode.ThirdParty)
+            {
+                await _providers.ApplyOfficialAsync();
+                switchedFromThirdParty = true;
+                UpdateRoutingStatus(CodexRoutingMode.Official);
+                if (ProviderPage is not null) await ProviderPage.RefreshStatusAsync();
+            }
+        }
+        catch
+        {
+            // 若未配置或读取 config.toml 失败，不阻塞 auth.json 切换结果。
+        }
+
+        foreach (var item in Accounts)
+        {
+            item.IsCurrentCodex = ReferenceEquals(item, account);
+        }
+        AccountsView.Refresh();
+        NotifyCounts();
+        NotifyRoutingStatus();
+
+        if (AutoRestartCodex)
+        {
+            await _service.RestartCodexAsync();
+            var prefix = switchedFromThirdParty ? "已切回官方并切换至" : "已切换到";
+            var message = $"{prefix} {account.Email} 并重启 Codex";
+            StatusText = message;
+            ShowToast(message, false);
+        }
+        else
+        {
+            var prefix = switchedFromThirdParty ? "已切回官方并切换至" : "已切换到";
+            var message = $"{prefix} {account.Email}（未自动重启）";
+            StatusText = message;
+            ShowToast(message, false);
+        }
+    }
+
+    private async Task SmartSwitchAsync()
+    {
+        var candidates = Accounts
+            .Where(x => x.IsAuthorized && !x.IsInvalid && !x.IsAuthorizing && !x.IsBusy)
+            .OrderByDescending(x => x.HasPrimaryUsage)
+            .ThenByDescending(x => x.HasPrimaryUsage ? x.PrimaryRemaining : -1)
+            .ThenByDescending(x => x.HasSecondaryUsage ? x.SecondaryRemaining : -1)
+            .ThenBy(x => x.PlanSortKey)
+            .ToArray();
+
+        if (candidates.Length == 0)
+        {
+            ShowToast("没有可切换的已授权账号", true);
+            return;
+        }
+
+        var best = candidates[0];
+        if (IsOfficialMode && best.IsCurrentCodex)
+        {
+            ShowToast($"当前 {best.Email} 已是余量最高账号（5h 剩 {best.PrimaryRemaining:0}%）", false);
+            return;
+        }
+
+        await RunGlobalAsync(async _ => await SwitchToOfficialAccountAsync(best), null);
+    }
+
+    private async Task SwitchBackToOfficialAsync()
+    {
+        await RunGlobalAsync(async ct =>
+        {
+            await _providers.ApplyOfficialAsync(ct);
+            UpdateRoutingStatus(CodexRoutingMode.Official);
+            if (ProviderPage is not null) await ProviderPage.RefreshStatusAsync();
+            if (AutoRestartCodex)
+            {
+                await _service.RestartCodexAsync(ct);
+            }
+            await RefreshCurrentAccountAsync();
+            var tail = AutoRestartCodex ? "并已重启 Codex" : "（未自动重启）";
+            var message = $"已切回官方模式 {tail}";
+            StatusText = message;
+            ShowToast(message, false);
+        }, null);
     }
 
     private async Task RestartCodexAsync()
@@ -414,6 +616,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
                 StatusText = $"保活完成 · {result.Succeeded} 成功 · {result.Failed} 失败";
                 AccountsView.Refresh();
                 NotifyCounts();
+                NotifyRoutingStatus();
             }
         }
         catch (Exception) { StatusText = "保活未完成，5 分钟后重试"; }
@@ -422,7 +625,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
 
     private AccountViewModel CreateAccount(AccountSnapshot snapshot) =>
         new(snapshot, _service, _ui, EditAccountAsync, DeleteAccountAsync, OnAccountStateChanged,
-            OnAccountValidityChanged, OnAccountPlanChanged, ShowToast);
+            OnAccountValidityChanged, OnAccountPlanChanged, ShowToast, SwitchToOfficialAccountAsync);
 
     /// <summary>仅刷新显示状态（Codex 标记、授权状态等），不改变账号顺序。</summary>
     private void OnAccountStateChanged(AccountViewModel changed)
@@ -431,6 +634,8 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             foreach (var account in Accounts.Where(x => !ReferenceEquals(x, changed))) account.IsCurrentCodex = false;
         AccountsView.Refresh();
         NotifyCounts();
+        NotifyRoutingStatus();
+        SmartSwitchCommand.NotifyCanExecuteChanged();
     }
 
     /// <summary>有效 / 无效状态变化时，把卡片移入对应分组并保存顺序。</summary>
@@ -488,7 +693,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         var now = DateTimeOffset.Now; var seconds = 30 - (int)(now.ToUnixTimeSeconds() % 30);
         GlobalTotpRemaining = seconds; GlobalTotpCountdown = $"{seconds:00}s";
         foreach (var account in Accounts) account.Tick(now);
-        if (!IsBusy && !AccountLoadFailed && !IsSavingOrder && _service.KeepAlive.IsDue)
+        if (!IsBusy && !IsQueryingAll && !AccountLoadFailed && !IsSavingOrder && _service.KeepAlive.IsDue)
             _ = RunKeepAliveAsync();
     }
 
@@ -542,6 +747,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
                     && string.Equals(account.Email, email, StringComparison.OrdinalIgnoreCase);
             }
             NotifyCounts();
+            NotifyRoutingStatus();
         }
         catch (Exception)
         {

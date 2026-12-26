@@ -4,7 +4,7 @@
     <UserControl.Resources>
         <Style x:Key="HealthLabel" TargetType="TextBlock" BasedOn="{StaticResource MutedText}">
             <Setter Property="FontSize" Value="11"/>
-            <Setter Property="Margin" Value="0,4,0,0"/>
+            <Setter Property="Margin" Value="0,3,0,0"/>
             <Setter Property="TextWrapping" Value="Wrap"/>
             <Style.Triggers>
                 <DataTrigger Binding="{Binding Healthy}" Value="True">
@@ -21,8 +21,8 @@
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="ListBoxItem">
-                        <Border x:Name="Bd" CornerRadius="6" Padding="{TemplateBinding Padding}"
-                                Background="Transparent" Margin="0,1">
+                        <Border x:Name="Bd" CornerRadius="7" Padding="{TemplateBinding Padding}"
+                                Background="Transparent" BorderBrush="Transparent" BorderThickness="1" Margin="0,2">
                             <ContentPresenter/>
                         </Border>
                         <ControlTemplate.Triggers>
@@ -32,7 +32,50 @@
                             <Trigger Property="IsSelected" Value="True">
                                 <Setter TargetName="Bd" Property="Background" Value="{DynamicResource SurfaceRaisedBrush}"/>
                                 <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource AccentBrush}"/>
-                                <Setter TargetName="Bd" Property="BorderThickness" Value="1"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <Style x:Key="ModernExpander" TargetType="Expander">
+            <Setter Property="Foreground" Value="{DynamicResource TextBrush}"/>
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Expander">
+                        <Border Background="{DynamicResource InputBrush}" BorderBrush="{DynamicResource BorderBrush}"
+                                BorderThickness="1" CornerRadius="8">
+                            <StackPanel>
+                                <ToggleButton IsChecked="{Binding IsExpanded, Mode=TwoWay, RelativeSource={RelativeSource TemplatedParent}}"
+                                              Cursor="Hand" Padding="12,10">
+                                    <ToggleButton.Template>
+                                        <ControlTemplate TargetType="ToggleButton">
+                                            <Border x:Name="Hdr" Background="Transparent" CornerRadius="7" Padding="{TemplateBinding Padding}">
+                                                <DockPanel>
+                                                    <TextBlock x:Name="Arrow" Text="▸" FontSize="12" Margin="0,0,8,0"
+                                                               Foreground="{DynamicResource MutedBrush}" VerticalAlignment="Center"/>
+                                                    <ContentPresenter ContentSource="Content" VerticalAlignment="Center"/>
+                                                </DockPanel>
+                                            </Border>
+                                            <ControlTemplate.Triggers>
+                                                <Trigger Property="IsMouseOver" Value="True">
+                                                    <Setter TargetName="Hdr" Property="Background" Value="{DynamicResource SurfaceHoverBrush}"/>
+                                                </Trigger>
+                                                <Trigger Property="IsChecked" Value="True">
+                                                    <Setter TargetName="Arrow" Property="Text" Value="▾"/>
+                                                </Trigger>
+                                            </ControlTemplate.Triggers>
+                                        </ControlTemplate>
+                                    </ToggleButton.Template>
+                                    <ContentPresenter ContentSource="Header"/>
+                                </ToggleButton>
+                                <ContentPresenter x:Name="ExpandSite" Visibility="Collapsed" Margin="12,0,12,12"/>
+                            </StackPanel>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsExpanded" Value="True">
+                                <Setter TargetName="ExpandSite" Property="Visibility" Value="Visible"/>
                             </Trigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
@@ -47,280 +90,366 @@
             <RowDefinition Height="*"/>
         </Grid.RowDefinitions>
 
-        <!-- 模式切换 -->
-        <Border Grid.Row="0" Background="{DynamicResource InputBrush}" BorderBrush="{DynamicResource BorderBrush}"
-                BorderThickness="1" CornerRadius="8" Padding="14,12">
-            <Grid>
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="Auto"/>
-                    <ColumnDefinition Width="*"/>
-                    <ColumnDefinition Width="Auto"/>
-                </Grid.ColumnDefinitions>
-
-                <StackPanel Grid.Column="0">
-                    <TextBlock Text="路由模式" Style="{StaticResource SectionLabel}"/>
-                    <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
-                        <RadioButton x:Name="OfficialRadio" Content="官方模式" GroupName="Mode" Margin="0,0,22,0"
-                                     Foreground="{DynamicResource TextBrush}" Checked="Mode_Checked"
-                                     AutomationProperties.AutomationId="OfficialModeRadio"/>
-                        <RadioButton x:Name="ThirdPartyRadio" Content="第三方模式" GroupName="Mode"
-                                     Foreground="{DynamicResource TextBrush}" Checked="Mode_Checked"
-                                     AutomationProperties.AutomationId="ThirdPartyModeRadio"/>
-                    </StackPanel>
-                </StackPanel>
-
-                <TextBlock Grid.Column="1" x:Name="ModeSummaryText" Style="{StaticResource MutedText}"
-                           TextWrapping="Wrap" VerticalAlignment="Center" Margin="20,0,20,0"/>
-
-                <StackPanel Grid.Column="2" VerticalAlignment="Center">
-                    <TextBlock x:Name="ConfigPathText" FontFamily="Consolas" FontSize="11"
-                               Foreground="{DynamicResource MutedBrush}" TextWrapping="Wrap" MaxWidth="380"/>
-                    <TextBlock x:Name="KeyStatusSummary" Style="{StaticResource MutedText}" FontSize="11"
-                               Margin="0,4,0,0"/>
-                </StackPanel>
-            </Grid>
+        <!-- 仅在存在配置异常或自动修复提示时显示告警条 -->
+        <Border x:Name="WarningBanner" Grid.Row="0" Visibility="Collapsed" Margin="0,0,0,12"
+                Background="{DynamicResource InvalidWashBrush}" BorderBrush="{DynamicResource AmberBrush}"
+                BorderThickness="1" CornerRadius="8" Padding="12,9">
+            <TextBlock x:Name="WarningBannerText" TextWrapping="Wrap" FontSize="12"
+                       Foreground="{DynamicResource AmberBrush}"/>
         </Border>
 
         <!-- 供应商列表 + 详情 -->
-        <Grid Grid.Row="1" Margin="0,14,0,0">
+        <Grid Grid.Row="1">
             <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="280"/>
-                <ColumnDefinition Width="16"/>
+                <ColumnDefinition Width="260"/>
+                <ColumnDefinition Width="14"/>
                 <ColumnDefinition Width="*"/>
             </Grid.ColumnDefinitions>
 
+            <!-- 左侧供应商列表 -->
             <Border Grid.Column="0" Background="{DynamicResource SurfaceBrush}"
                     BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1" CornerRadius="8">
                 <Grid>
                     <Grid.RowDefinitions>
                         <RowDefinition Height="Auto"/>
                         <RowDefinition Height="*"/>
-                        <RowDefinition Height="Auto"/>
                     </Grid.RowDefinitions>
-                    <DockPanel Margin="12,8,10,7">
-                        <Button x:Name="CheckAllButton" Content="检测全部" DockPanel.Dock="Right"
-                                Click="CheckAll_Click" Style="{StaticResource ModernButton}"
-                                ToolTip="并行读取已保存供应商的模型列表，最多同时检测 3 家"/>
+                    <DockPanel Margin="12,10,10,8">
+                        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                            <Button x:Name="CheckAllButton" Content="检测全部"
+                                    Click="CheckAll_Click" Style="{StaticResource ModernButton}"
+                                    MinHeight="30" MinWidth="64" Padding="8,4" FontSize="12" Margin="0,0,6,0"
+                                    ToolTip="并行读取已保存供应商的模型列表，最多同时检测 3 家"/>
+                            <Button Content="+ 新增" Style="{StaticResource PrimaryButton}"
+                                    MinHeight="30" MinWidth="56" Padding="8,4" FontSize="12"
+                                    AutomationProperties.AutomationId="AddProviderButton" Click="AddProvider_Click"/>
+                        </StackPanel>
                         <TextBlock Text="供应商" Style="{StaticResource SectionLabel}" VerticalAlignment="Center"/>
                     </DockPanel>
-                    <ListBox x:Name="ProviderList" Grid.Row="1" Background="Transparent" BorderThickness="0"
-                             ItemContainerStyle="{StaticResource ProviderListBoxItem}"
-                             SelectionChanged="ProviderList_SelectionChanged">
-                        <ListBox.ItemTemplate>
-                            <DataTemplate>
-                                <StackPanel>
-                                    <TextBlock Text="{Binding Title}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
-                                    <TextBlock Text="{Binding Subtitle}" Style="{StaticResource MutedText}"
-                                               FontSize="11" TextTrimming="CharacterEllipsis"/>
-                                    <TextBlock Text="{Binding HealthText}" Style="{StaticResource HealthLabel}" MaxWidth="226"/>
-                                </StackPanel>
-                            </DataTemplate>
-                        </ListBox.ItemTemplate>
-                    </ListBox>
-                    <StackPanel Grid.Row="2" Orientation="Horizontal" Margin="10,7,10,11">
-                        <Button Content="新增" Width="66" Margin="0,0,6,0" Style="{StaticResource ModernButton}"
-                                AutomationProperties.AutomationId="AddProviderButton" Click="AddProvider_Click"/>
-                        <Button x:Name="DeleteProviderButton" Content="删除" Width="66" Style="{StaticResource DangerButton}"
-                                AutomationProperties.AutomationId="DeleteProviderButton" Click="DeleteProvider_Click"/>
-                    </StackPanel>
+                    <Border Grid.Row="1" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,1,0,0">
+                        <ListBox x:Name="ProviderList" Background="Transparent" BorderThickness="0" Padding="6"
+                                 ItemContainerStyle="{StaticResource ProviderListBoxItem}"
+                                 SelectionChanged="ProviderList_SelectionChanged">
+                            <ListBox.ItemTemplate>
+                                <DataTemplate>
+                                    <StackPanel>
+                                        <DockPanel>
+                                            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                                                <Border Background="{DynamicResource SurfaceRaisedBrush}"
+                                                        BorderBrush="{DynamicResource GreenBrush}" BorderThickness="1"
+                                                        CornerRadius="4" Padding="5,1" Margin="6,0,0,0"
+                                                        Visibility="{Binding IsActive, Converter={StaticResource BoolToVisibility}}">
+                                                    <TextBlock Text="生效中" FontSize="10" Foreground="{DynamicResource GreenBrush}" FontWeight="SemiBold"/>
+                                                </Border>
+                                                <Border Background="{DynamicResource SurfaceRaisedBrush}"
+                                                        BorderBrush="{DynamicResource AmberBrush}" BorderThickness="1"
+                                                        CornerRadius="4" Padding="5,1" Margin="6,0,0,0"
+                                                        Visibility="{Binding IsDirty, Converter={StaticResource BoolToVisibility}}">
+                                                    <TextBlock Text="未保存*" FontSize="10" Foreground="{DynamicResource AmberBrush}" FontWeight="SemiBold"/>
+                                                </Border>
+                                            </StackPanel>
+                                            <TextBlock Text="{Binding Title}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+                                        </DockPanel>
+                                        <TextBlock Text="{Binding Subtitle}" Style="{StaticResource MutedText}"
+                                                   FontSize="11" TextTrimming="CharacterEllipsis" Margin="0,2,0,0"/>
+                                        <TextBlock Text="{Binding HealthText}" Style="{StaticResource HealthLabel}" MaxWidth="220"/>
+                                    </StackPanel>
+                                </DataTemplate>
+                            </ListBox.ItemTemplate>
+                        </ListBox>
+                    </Border>
                 </Grid>
             </Border>
 
+            <!-- 右侧详情 -->
             <Border Grid.Column="2" Background="{DynamicResource SurfaceBrush}"
-                    BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1" CornerRadius="8" Padding="14">
+                    BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1" CornerRadius="8">
                 <Grid>
-                    <!-- 空状态：一个供应商都没有时右侧空白会让人以为界面坏了 -->
+                    <!-- 空状态 -->
                     <StackPanel x:Name="EmptyStatePanel" VerticalAlignment="Center" HorizontalAlignment="Center"
-                                Visibility="Collapsed">
+                                Visibility="Collapsed" Margin="24">
                         <TextBlock Text="还没有配置供应商" FontSize="15" FontWeight="SemiBold"
                                    HorizontalAlignment="Center" Foreground="{DynamicResource TextBrush}"/>
                         <TextBlock TextWrapping="Wrap" MaxWidth="380" TextAlignment="Center" Margin="0,10,0,0"
                                    Foreground="{DynamicResource MutedBrush}"
-                                   Text="点左侧「新增」创建一个供应商，填入 Base URL、API Key 和模型列表，保存后即可切换到第三方模式。"/>
+                                   Text="点左侧「+ 新增」创建一个供应商，填入 Base URL、API Key 后一键检测并拉取模型，即可启用。"/>
                     </StackPanel>
 
-                    <ScrollViewer x:Name="DetailScroller" VerticalScrollBarVisibility="Auto">
-                        <StackPanel>
+                    <DockPanel x:Name="DetailContainer">
+                        <!-- Dirty 未保存切换提醒条 -->
+                        <Border x:Name="DirtyBanner" DockPanel.Dock="Top" Visibility="Collapsed"
+                                Background="{DynamicResource SurfaceRaisedBrush}"
+                                BorderBrush="{DynamicResource AmberBrush}" BorderThickness="0,0,0,1"
+                                Padding="16,10">
                             <DockPanel>
-                                <Button x:Name="CheckCurrentButton" Content="检测连接" DockPanel.Dock="Right"
-                                        Click="CheckCurrent_Click" Style="{StaticResource ModernButton}"
-                                        ToolTip="用当前地址和密钥读取 /models，不发送对话。模型实际可用性请用下方单模型测试。"/>
-                                <StackPanel>
-                                    <TextBlock Text="供应商详情" Style="{StaticResource SectionLabel}"/>
-                                    <TextBlock DataContext="{Binding SelectedItem, ElementName=ProviderList}"
-                                               Text="{Binding HealthText}" Style="{StaticResource HealthLabel}"/>
+                                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                                    <Button Content="放弃并切换" Style="{StaticResource ModernButton}"
+                                            MinHeight="30" Padding="10,4" FontSize="12" Margin="0,0,8,0"
+                                            Click="DirtyDiscard_Click"/>
+                                    <Button Content="保存并切换" Style="{StaticResource PrimaryButton}"
+                                            MinHeight="30" Padding="10,4" FontSize="12"
+                                            Click="DirtySave_Click"/>
+                                </StackPanel>
+                                <TextBlock x:Name="DirtyBannerText" VerticalAlignment="Center" TextWrapping="Wrap"
+                                           Foreground="{DynamicResource AmberBrush}" FontSize="12" Margin="0,0,12,0"
+                                           Text="当前供应商有未保存修改，切换将丢失未保存的更改。"/>
+                            </DockPanel>
+                        </Border>
+
+                        <!-- 统一动作头部 -->
+                        <Border DockPanel.Dock="Top" BorderBrush="{DynamicResource BorderBrush}"
+                                BorderThickness="0,0,0,1" Padding="16,12">
+                            <DockPanel>
+                                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                                    <Button x:Name="DeleteProviderButton" Content="删除" Style="{StaticResource DangerButton}"
+                                            MinHeight="34" MinWidth="60" Padding="10,5" FontSize="12" Margin="0,0,8,0"
+                                            AutomationProperties.AutomationId="DeleteProviderButton" Click="DeleteProvider_Click"/>
+                                    <Button x:Name="SaveProviderButton" Content="保存" Style="{StaticResource ModernButton}"
+                                            MinHeight="34" MinWidth="64" Padding="12,5" FontSize="12" Margin="0,0,8,0"
+                                            ToolTip="仅保存当前供应商与加密密钥，不重启 Codex" Click="SaveProvider_Click"/>
+                                    <Button x:Name="EnableProviderButton" Style="{StaticResource PrimaryButton}"
+                                            MinHeight="34" Padding="13,5" FontSize="12"
+                                            AutomationProperties.AutomationId="ApplyProviderButton"
+                                            Click="EnableProvider_Click">
+                                        <StackPanel Orientation="Horizontal">
+                                            <Viewbox Width="13" Height="13" Margin="0,0,6,0">
+                                                <Path Data="{StaticResource IconStar}" Fill="{DynamicResource AccentTextBrush}"/>
+                                            </Viewbox>
+                                            <TextBlock x:Name="EnableProviderLabel" Text="启用并重启 Codex"/>
+                                        </StackPanel>
+                                    </Button>
+                                </StackPanel>
+                                <StackPanel VerticalAlignment="Center" Margin="0,0,12,0">
+                                    <StackPanel Orientation="Horizontal">
+                                        <TextBlock x:Name="DetailTitleText" Text="供应商详情" FontSize="16" FontWeight="SemiBold"/>
+                                        <Border x:Name="DetailActiveBadge" Visibility="Collapsed"
+                                                Background="{DynamicResource SurfaceRaisedBrush}"
+                                                BorderBrush="{DynamicResource GreenBrush}" BorderThickness="1"
+                                                CornerRadius="5" Padding="7,2" Margin="10,0,0,0" VerticalAlignment="Center">
+                                            <TextBlock Text="● 生效中" FontSize="11" Foreground="{DynamicResource GreenBrush}" FontWeight="SemiBold"/>
+                                        </Border>
+                                    </StackPanel>
+                                    <TextBlock x:Name="DetailHealthText" Style="{StaticResource MutedText}" FontSize="11" Margin="0,3,0,0"/>
                                 </StackPanel>
                             </DockPanel>
+                        </Border>
 
-                            <Grid Margin="0,12,0,0">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="*"/>
-                                    <ColumnDefinition Width="14"/>
-                                    <ColumnDefinition Width="*"/>
-                                </Grid.ColumnDefinitions>
-                                <StackPanel Grid.Column="0">
-                                    <TextBlock Text="ID（写入 config.toml，仅字母数字与 - _）"
-                                               Style="{StaticResource MutedText}" FontSize="11" Margin="0,0,0,4"/>
-                                    <TextBox x:Name="ProviderIdBox" Style="{StaticResource ModernTextBox}"
-                                             TextChanged="Detail_Changed"/>
-                                </StackPanel>
-                                <StackPanel Grid.Column="2">
-                                    <TextBlock Text="显示名称" Style="{StaticResource MutedText}" FontSize="11" Margin="0,0,0,4"/>
-                                    <TextBox x:Name="DisplayNameBox" Style="{StaticResource ModernTextBox}"
-                                             TextChanged="Detail_Changed"/>
-                                </StackPanel>
-                            </Grid>
+                        <!-- 三层流式内容区 -->
+                        <ScrollViewer x:Name="DetailScroller" VerticalScrollBarVisibility="Auto" Padding="16,14">
+                            <StackPanel>
+                                <!-- 第 1 层：基础连接 -->
+                                <TextBlock Text="基础连接" Style="{StaticResource SectionLabel}"/>
+                                <Grid Margin="0,8,0,0">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="14"/>
+                                        <ColumnDefinition Width="*"/>
+                                    </Grid.ColumnDefinitions>
+                                    <StackPanel Grid.Column="0">
+                                        <TextBlock Text="显示名称" Style="{StaticResource MutedText}" FontSize="11" Margin="0,0,0,4"/>
+                                        <TextBox x:Name="DisplayNameBox" Style="{StaticResource ModernTextBox}"
+                                                 TextChanged="Detail_Changed"/>
+                                    </StackPanel>
+                                    <StackPanel Grid.Column="2">
+                                        <TextBlock Text="ID（写入 config.toml，仅字母数字与 - _）"
+                                                   Style="{StaticResource MutedText}" FontSize="11" Margin="0,0,0,4"/>
+                                        <TextBox x:Name="ProviderIdBox" Style="{StaticResource ModernTextBox}"
+                                                 FontFamily="Consolas" TextChanged="Detail_Changed"/>
+                                    </StackPanel>
+                                </Grid>
 
-                            <TextBlock Text="Base URL（Responses API 根地址，例如 https://api.example.com/v1）"
-                                       Style="{StaticResource MutedText}" FontSize="11" Margin="0,12,0,4"/>
-                            <TextBox x:Name="BaseUrlBox" Style="{StaticResource ModernTextBox}"
-                                     TextChanged="Detail_Changed"/>
+                                <TextBlock Text="Base URL（Responses API 根地址，例如 https://api.example.com/v1）"
+                                           Style="{StaticResource MutedText}" FontSize="11" Margin="0,12,0,4"/>
+                                <TextBox x:Name="BaseUrlBox" Style="{StaticResource ModernTextBox}"
+                                         FontFamily="Consolas" TextChanged="Detail_Changed"/>
 
-                            <TextBlock Text="API Key" Style="{StaticResource MutedText}" FontSize="11" Margin="0,12,0,4"/>
-                            <!-- 眼睛图标内嵌在输入框里，而不是外挂一个"显示"按钮：
-                                 它只作用于这个字段，贴在字段里比另起一个按钮更直观。 -->
-                            <Grid>
-                                <PasswordBox x:Name="ApiKeyBox" MinHeight="36" Padding="10,7,40,7"
-                                             Background="{DynamicResource InputBrush}"
-                                             BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1"
-                                             Foreground="{DynamicResource TextBrush}" PasswordChanged="KeyInput_Changed"/>
-                                <TextBox x:Name="ApiKeyPlainBox" MinHeight="36" Padding="10,7,40,7"
-                                         Visibility="Collapsed"
-                                         Style="{StaticResource ModernTextBox}"
-                                         IsUndoEnabled="False" TextChanged="KeyInput_Changed"/>
-                                <Button x:Name="RevealKeyButton" HorizontalAlignment="Right" VerticalAlignment="Center"
-                                        Width="30" Height="30" Margin="0,0,4,0"
-                                        Style="{StaticResource IconButton}"
-                                        AutomationProperties.AutomationId="RevealKeyButton"
-                                        AutomationProperties.Name="显示或隐藏密钥"
-                                        ToolTip="显示 / 隐藏密钥" Click="RevealKey_Click">
-                                    <Path x:Name="RevealKeyIcon" Data="{StaticResource IconEye}"
-                                          Fill="{DynamicResource MutedBrush}" Stretch="Uniform" Width="15" Height="15"/>
-                                </Button>
-                            </Grid>
-                            <DockPanel Margin="0,6,0,0">
-                                <Button DockPanel.Dock="Right" Content="保存供应商和密钥" Style="{StaticResource ModernButton}"
-                                        ToolTip="仅保存当前供应商，不改写 config.toml，不重启 Codex" Click="SaveProvider_Click"/>
+                                <TextBlock Text="API Key（DPAPI 本地加密，留空保留原密钥）"
+                                           Style="{StaticResource MutedText}" FontSize="11" Margin="0,12,0,4"/>
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="10"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                    </Grid.ColumnDefinitions>
+                                    <Grid Grid.Column="0">
+                                        <PasswordBox x:Name="ApiKeyBox" Style="{StaticResource ModernPasswordBox}"
+                                                     PasswordChanged="KeyInput_Changed"/>
+                                        <TextBox x:Name="ApiKeyPlainBox" Style="{StaticResource ModernTextBox}"
+                                                 Padding="11,8,38,8" Visibility="Collapsed"
+                                                 IsUndoEnabled="False" TextChanged="KeyInput_Changed"/>
+                                        <Button x:Name="RevealKeyButton" HorizontalAlignment="Right" VerticalAlignment="Center"
+                                                Width="28" Height="28" Margin="0,0,4,0"
+                                                Style="{StaticResource CompactIconButton}"
+                                                AutomationProperties.AutomationId="RevealKeyButton"
+                                                AutomationProperties.Name="显示或隐藏密钥"
+                                                ToolTip="显示 / 隐藏密钥" Click="RevealKey_Click">
+                                            <Path x:Name="RevealKeyIcon" Data="{StaticResource IconEye}"
+                                                  Fill="{DynamicResource MutedBrush}" Stretch="Uniform" Width="15" Height="15"/>
+                                        </Button>
+                                    </Grid>
+                                    <Button Grid.Column="2" x:Name="DetectAndFetchButton"
+                                            Style="{StaticResource ModernButton}" MinHeight="36" Padding="12,6"
+                                            Click="DetectAndFetch_Click"
+                                            ToolTip="一次点击完成 /models 连接检测，并在连通后自动合并模型清单">
+                                        <StackPanel Orientation="Horizontal">
+                                            <Viewbox Width="14" Height="14" Margin="0,0,6,0">
+                                                <Path Data="{StaticResource IconBolt}" Fill="{DynamicResource GreenBrush}"/>
+                                            </Viewbox>
+                                            <TextBlock Text="检测连接并拉取模型"/>
+                                        </StackPanel>
+                                    </Button>
+                                </Grid>
                                 <TextBlock x:Name="KeyStatusText" Style="{StaticResource MutedText}" FontSize="11"
-                                           VerticalAlignment="Center" TextWrapping="Wrap" Margin="0,0,10,0"/>
-                            </DockPanel>
+                                           Margin="0,5,0,0" TextWrapping="Wrap"/>
 
-                            <TextBlock Text="密钥注入方式" Style="{StaticResource MutedText}" FontSize="11" Margin="0,14,0,4"/>
-                            <RadioButton x:Name="CommandAuthRadio" GroupName="Auth"
-                                         Content="命令式（推荐）· 本地加密，Codex 按需读取"
-                                         Foreground="{DynamicResource TextBrush}" Checked="AuthMode_Checked"/>
-                            <RadioButton x:Name="PlainTokenAuthRadio" GroupName="Auth" Margin="0,6,0,0"
-                                         Content="明文写入 · config.toml 和后续备份可能包含密钥"
-                                         Foreground="{DynamicResource TextBrush}" Checked="AuthMode_Checked"/>
+                                <!-- 第 2 层：模型列表 -->
+                                <Grid Margin="0,18,0,6">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                    </Grid.ColumnDefinitions>
+                                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                        <TextBlock Text="模型列表" Style="{StaticResource SectionLabel}"/>
+                                        <TextBlock x:Name="ModelCountText" Style="{StaticResource MutedText}" Margin="6,0,0,0"/>
+                                    </StackPanel>
+                                    <Button Grid.Column="1" x:Name="FetchModelsButton" Content="从端点刷新"
+                                            Style="{StaticResource ModernButton}" Padding="10,4" MinHeight="30" FontSize="12"
+                                            Margin="0,0,6,0"
+                                            AutomationProperties.AutomationId="FetchModelsButton"
+                                            ToolTip="查询 GET {Base URL}/models，用端点自己声明的写法填入列表"
+                                            Click="FetchModels_Click"/>
+                                    <Button Grid.Column="2" x:Name="AddModelButton" Content="+ 添加模型"
+                                            Style="{StaticResource ModernButton}" Padding="10,4" MinHeight="30" FontSize="12"
+                                            AutomationProperties.AutomationId="AddModelButton"
+                                            Click="AddModel_Click"/>
+                                </Grid>
 
-                            <TextBlock Text="端点能力（按实测勾选，勾错会导致请求被端点拒绝）"
-                                       Style="{StaticResource MutedText}" FontSize="11" Margin="0,16,0,4"/>
-                            <CheckBox x:Name="CustomToolsCheck"
-                                      Content="支持 Codex 自定义工具（apply_patch 等自由文本工具）"
-                                      Foreground="{DynamicResource TextBrush}"
-                                      AutomationProperties.AutomationId="CustomToolsCheck"
-                                      ToolTip="勾上后 Codex 会发送 type: &quot;custom&quot; 的工具。小米等端点会以 &quot;custom tools require ... Responses lite mode&quot; 拒绝，故默认不勾。"
-                                      Checked="Capability_Changed" Unchecked="Capability_Changed"/>
-                            <CheckBox x:Name="WebSearchCheck" Margin="0,6,0,0"
-                                      Content="支持联网搜索（托管 web_search 工具）"
-                                      Foreground="{DynamicResource TextBrush}"
-                                      AutomationProperties.AutomationId="WebSearchCheck"
-                                      ToolTip="勾上后 Codex 会发送 web_search 工具并保持你的联网搜索设置。小米等端点会以 &quot;tool type 'web_search' is not supported&quot; 拒绝，故默认不勾，此时会写入 web_search = &quot;disabled&quot;。"
-                                      Checked="Capability_Changed" Unchecked="Capability_Changed"/>
-                            <TextBlock x:Name="CapabilityHintText" Style="{StaticResource MutedText}"
-                                       FontSize="11" TextWrapping="Wrap" Margin="0,5,0,0"/>
+                                <Border Background="{DynamicResource InputBrush}" BorderBrush="{DynamicResource BorderBrush}"
+                                        BorderThickness="1" CornerRadius="7" MinHeight="48">
+                                    <ItemsControl x:Name="ModelList" Margin="3">
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate>
+                                                <Border Padding="9,6" Margin="0,1" CornerRadius="5">
+                                                    <Grid>
+                                                        <Grid.ColumnDefinitions>
+                                                            <ColumnDefinition Width="*"/>
+                                                            <ColumnDefinition Width="Auto"/>
+                                                            <ColumnDefinition Width="Auto"/>
+                                                        </Grid.ColumnDefinitions>
+                                                        <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
+                                                            <TextBlock Text="{Binding Slug}" FontFamily="Consolas"
+                                                                       Foreground="{DynamicResource TextBrush}"
+                                                                       VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+                                                            <Border Background="{DynamicResource SurfaceRaisedBrush}" CornerRadius="4"
+                                                                    Padding="6,2" Margin="8,0,0,0"
+                                                                    Visibility="{Binding HasWindow, Converter={StaticResource BoolToVisibility}}">
+                                                                <TextBlock Text="{Binding WindowBadge}" FontSize="10"
+                                                                           Foreground="{DynamicResource MutedBrush}"/>
+                                                            </Border>
+                                                            <Border Background="{DynamicResource SurfaceRaisedBrush}" CornerRadius="4"
+                                                                    Padding="6,2" Margin="5,0,0,0"
+                                                                    Visibility="{Binding HasFlags, Converter={StaticResource BoolToVisibility}}">
+                                                                <TextBlock Text="{Binding FlagBadge}" FontSize="10"
+                                                                           Foreground="{DynamicResource MutedBrush}"/>
+                                                            </Border>
+                                                        </StackPanel>
+                                                        <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                                                            <Button Style="{StaticResource CompactIconButton}" Width="28" Height="28"
+                                                                    ToolTip="测试这个模型能否正常使用" Click="TestModel_Click"
+                                                                    AutomationProperties.Name="测试这个模型" Tag="{Binding}">
+                                                                <Path Data="{StaticResource IconBolt}" Fill="{DynamicResource GreenBrush}"
+                                                                      Stretch="Uniform" Width="13" Height="13"/>
+                                                            </Button>
+                                                            <Button Style="{StaticResource CompactIconButton}" Width="28" Height="28"
+                                                                    Margin="2,0,0,0" ToolTip="编辑这个模型" Click="EditModel_Click"
+                                                                    AutomationProperties.Name="编辑模型" Tag="{Binding}">
+                                                                <Path Data="{StaticResource IconEdit}" Fill="{DynamicResource MutedBrush}"
+                                                                      Stretch="Uniform" Width="13" Height="13"/>
+                                                            </Button>
+                                                            <Button Style="{StaticResource CompactIconButton}" Width="28" Height="28"
+                                                                    Margin="2,0,0,0" ToolTip="从列表移除" Click="RemoveModel_Click"
+                                                                    AutomationProperties.Name="移除模型" Tag="{Binding}">
+                                                                <Path Data="{StaticResource IconDelete}" Fill="{DynamicResource MutedBrush}"
+                                                                      Stretch="Uniform" Width="13" Height="13"/>
+                                                            </Button>
+                                                        </StackPanel>
+                                                        <CheckBox Grid.Column="2" Style="{StaticResource ToggleSwitch}" Margin="10,0,0,0"
+                                                                  VerticalAlignment="Center" IsChecked="{Binding Enabled, Mode=TwoWay}"
+                                                                  AutomationProperties.AutomationId="ModelToggle"
+                                                                  ToolTip="关掉的模型不会写进 Codex 的模型目录"/>
+                                                    </Grid>
+                                                </Border>
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+                                </Border>
+                                <TextBlock x:Name="ModelEmptyHint" Style="{StaticResource MutedText}" FontSize="11"
+                                           Margin="2,6,0,0" Visibility="Collapsed"
+                                           Text="还没有模型。点「检测连接并拉取模型」自动获取，或点「+ 添加模型」手动填写。"/>
 
-                            <Grid Margin="0,14,0,4">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="*"/>
-                                    <ColumnDefinition Width="Auto"/>
-                                    <ColumnDefinition Width="Auto"/>
-                                </Grid.ColumnDefinitions>
-                                <TextBlock Text="模型列表" Style="{StaticResource MutedText}" FontSize="11" VerticalAlignment="Center"/>
-                                <Button Grid.Column="1" x:Name="FetchModelsButton" Content="从端点获取"
-                                        Style="{StaticResource ModernButton}" Padding="10,5" MinHeight="28" FontSize="12"
-                                        Margin="0,0,6,0"
-                                        AutomationProperties.AutomationId="FetchModelsButton"
-                                        ToolTip="查询 GET {Base URL}/models，用端点自己声明的写法填入列表"
-                                        Click="FetchModels_Click"/>
-                                <Button Grid.Column="2" x:Name="AddModelButton" Content="+ 添加模型"
-                                        Style="{StaticResource ModernButton}" Padding="10,5" MinHeight="28" FontSize="12"
-                                        AutomationProperties.AutomationId="AddModelButton"
-                                        Click="AddModel_Click"/>
-                            </Grid>
+                                <!-- 第 3 层：高级设置与维护（默认折叠） -->
+                                <Expander Style="{StaticResource ModernExpander}" IsExpanded="False" Margin="0,18,0,0"
+                                          Header="高级设置与维护（命令式密钥 · 端点能力 · 预览 config.toml · 还原备份）">
+                                    <StackPanel Margin="0,4,0,0">
+                                        <Grid>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*"/>
+                                                <ColumnDefinition Width="18"/>
+                                                <ColumnDefinition Width="*"/>
+                                            </Grid.ColumnDefinitions>
+                                            <StackPanel Grid.Column="0">
+                                                <TextBlock Text="密钥注入方式" Style="{StaticResource MutedText}" FontSize="11" Margin="0,0,0,6"/>
+                                                <RadioButton x:Name="CommandAuthRadio" GroupName="Auth"
+                                                             Content="命令式（推荐）· 本地加密，Codex 按需读取"
+                                                             Foreground="{DynamicResource TextBrush}" Checked="AuthMode_Checked"/>
+                                                <RadioButton x:Name="PlainTokenAuthRadio" GroupName="Auth" Margin="0,6,0,0"
+                                                             Content="明文写入 · config.toml 和备份可能包含密钥"
+                                                             Foreground="{DynamicResource TextBrush}" Checked="AuthMode_Checked"/>
+                                            </StackPanel>
+                                            <StackPanel Grid.Column="2">
+                                                <TextBlock Text="端点能力（按实测勾选）" Style="{StaticResource MutedText}" FontSize="11" Margin="0,0,0,6"/>
+                                                <CheckBox x:Name="CustomToolsCheck"
+                                                          Content="支持 Codex 自定义工具（apply_patch 等）"
+                                                          Foreground="{DynamicResource TextBrush}"
+                                                          AutomationProperties.AutomationId="CustomToolsCheck"
+                                                          Checked="Capability_Changed" Unchecked="Capability_Changed"/>
+                                                <CheckBox x:Name="WebSearchCheck" Margin="0,6,0,0"
+                                                          Content="支持联网搜索（web_search）"
+                                                          Foreground="{DynamicResource TextBrush}"
+                                                          AutomationProperties.AutomationId="WebSearchCheck"
+                                                          Checked="Capability_Changed" Unchecked="Capability_Changed"/>
+                                                <TextBlock x:Name="CapabilityHintText" Style="{StaticResource MutedText}"
+                                                           FontSize="11" TextWrapping="Wrap" Margin="0,5,0,0"/>
+                                            </StackPanel>
+                                        </Grid>
 
-                            <!-- 每个模型一行：ID、窗口徽章、能力徽章、编辑/删除、启用开关 -->
-                            <Border Background="{DynamicResource InputBrush}" BorderBrush="{DynamicResource BorderBrush}"
-                                    BorderThickness="1" CornerRadius="6" MinHeight="44">
-                                <ItemsControl x:Name="ModelList" Margin="2">
-                                    <ItemsControl.ItemTemplate>
-                                        <DataTemplate>
-                                            <Border Padding="8,6" Margin="0,1" CornerRadius="5">
-                                                <Grid>
-                                                    <Grid.ColumnDefinitions>
-                                                        <ColumnDefinition Width="*"/>
-                                                        <ColumnDefinition Width="Auto"/>
-                                                        <ColumnDefinition Width="Auto"/>
-                                                    </Grid.ColumnDefinitions>
-                                                    <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
-                                                        <TextBlock Text="{Binding Slug}" FontFamily="Consolas"
-                                                                   Foreground="{DynamicResource TextBrush}"
-                                                                   VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
-                                                        <Border Background="{DynamicResource SurfaceRaisedBrush}" CornerRadius="4"
-                                                                Padding="6,2" Margin="8,0,0,0"
-                                                                Visibility="{Binding HasWindow, Converter={StaticResource BoolToVisibility}}">
-                                                            <TextBlock Text="{Binding WindowBadge}" FontSize="10"
-                                                                       Foreground="{DynamicResource MutedBrush}"/>
-                                                        </Border>
-                                                        <Border Background="{DynamicResource SurfaceRaisedBrush}" CornerRadius="4"
-                                                                Padding="6,2" Margin="5,0,0,0"
-                                                                Visibility="{Binding HasFlags, Converter={StaticResource BoolToVisibility}}">
-                                                            <TextBlock Text="{Binding FlagBadge}" FontSize="10"
-                                                                       Foreground="{DynamicResource MutedBrush}"/>
-                                                        </Border>
-                                                    </StackPanel>
-                                                    <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
-                                                        <Button Style="{StaticResource IconButton}" Width="30" Height="30"
-                                                                ToolTip="测试这个模型能否正常使用" Click="TestModel_Click"
-                                                                AutomationProperties.Name="测试这个模型"
-                                                                Tag="{Binding}">
-                                                            <Path Data="{StaticResource IconBolt}" Fill="{DynamicResource GreenBrush}"
-                                                                  Stretch="Uniform" Width="14" Height="14"/>
-                                                        </Button>
-                                                        <Button Style="{StaticResource IconButton}" Width="30" Height="30"
-                                                                Margin="2,0,0,0" ToolTip="编辑这个模型" Click="EditModel_Click"
-                                                                AutomationProperties.Name="编辑模型"
-                                                                Tag="{Binding}">
-                                                            <Path Data="{StaticResource IconEdit}" Fill="{DynamicResource MutedBrush}"
-                                                                  Stretch="Uniform" Width="14" Height="14"/>
-                                                        </Button>
-                                                        <Button Style="{StaticResource IconButton}" Width="30" Height="30"
-                                                                Margin="2,0,0,0" ToolTip="从列表移除" Click="RemoveModel_Click"
-                                                                AutomationProperties.Name="移除模型"
-                                                                Tag="{Binding}">
-                                                            <Path Data="{StaticResource IconDelete}" Fill="{DynamicResource MutedBrush}"
-                                                                  Stretch="Uniform" Width="14" Height="14"/>
-                                                        </Button>
-                                                    </StackPanel>
-                                                    <CheckBox Grid.Column="2" Style="{StaticResource ToggleSwitch}" Margin="10,0,0,0"
-                                                              VerticalAlignment="Center" IsChecked="{Binding Enabled, Mode=TwoWay}"
-                                                              AutomationProperties.AutomationId="ModelToggle"
-                                                              ToolTip="关掉的模型不会写进 Codex 的模型目录"/>
-                                                </Grid>
-                                            </Border>
-                                        </DataTemplate>
-                                    </ItemsControl.ItemTemplate>
-                                </ItemsControl>
-                            </Border>
-                            <TextBlock x:Name="ModelEmptyHint" Style="{StaticResource MutedText}" FontSize="11"
-                                       Margin="2,6,0,0" Visibility="Collapsed"
-                                       Text="还没有模型。点「从端点获取」拉取可用模型，或点「+ 添加模型」手动填写。"/>
+                                        <Border BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,1,0,0"
+                                                Margin="0,12,0,0" Padding="0,10,0,0">
+                                            <DockPanel>
+                                                <StackPanel DockPanel.Dock="Left" Orientation="Horizontal">
+                                                    <Button Content="预览 config.toml" Style="{StaticResource ModernButton}"
+                                                            MinHeight="30" Padding="10,4" FontSize="12" Margin="0,0,8,0"
+                                                            AutomationProperties.AutomationId="PreviewProviderButton"
+                                                            Click="PreviewConfig_Click"/>
+                                                    <Button Content="还原最近备份" Style="{StaticResource ModernButton}"
+                                                            MinHeight="30" Padding="10,4" FontSize="12"
+                                                            AutomationProperties.AutomationId="RestoreConfigButton"
+                                                            Click="RestoreBackup_Click"/>
+                                                </StackPanel>
+                                                <TextBlock x:Name="ConfigPathText" FontFamily="Consolas" FontSize="11"
+                                                           Foreground="{DynamicResource MutedBrush}" VerticalAlignment="Center"
+                                                           HorizontalAlignment="Right" Margin="12,0,0,0"/>
+                                            </DockPanel>
+                                        </Border>
+                                    </StackPanel>
+                                </Expander>
 
-                            <TextBlock Text="状态" Style="{StaticResource SectionLabel}" Margin="0,16,0,0"/>
-                            <TextBlock x:Name="StatusText" TextWrapping="Wrap" Margin="0,6,0,0"
-                                       Foreground="{DynamicResource MutedBrush}"/>
-                        </StackPanel>
-                    </ScrollViewer>
+                                <TextBlock x:Name="StatusText" TextWrapping="Wrap" Margin="2,14,2,0" FontSize="12"
+                                           Foreground="{DynamicResource MutedBrush}"/>
+                            </StackPanel>
+                        </ScrollViewer>
+                    </DockPanel>
                 </Grid>
             </Border>
         </Grid>
