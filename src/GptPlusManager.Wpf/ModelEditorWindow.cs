@@ -23,6 +23,7 @@ public sealed class ModelEditorWindow : Window
     private ModelEditorWindow(Window? owner, ProviderModel model, bool isNew)
     {
         Title = isNew ? "添加模型" : "编辑模型";
+        if (Application.Current?.TryFindResource("AppWindowStyle") is Style windowStyle) Style = windowStyle;
         Width = 480;
         SizeToContent = SizeToContent.Height;
         ResizeMode = ResizeMode.NoResize;

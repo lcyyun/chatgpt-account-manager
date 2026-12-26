@@ -6,6 +6,7 @@
         xmlns:infra="clr-namespace:GptPlusManager.Wpf.Infrastructure"
         xmlns:vm="clr-namespace:GptPlusManager.Wpf.ViewModels"
         mc:Ignorable="d"
+        Style="{StaticResource AppWindowStyle}"
         Title="ChatGPT Account Manager" Width="1320" Height="820" MinWidth="1020" MinHeight="640"
         WindowStartupLocation="CenterScreen">
     <Window.Resources>
@@ -490,7 +491,7 @@
         </DataTemplate>
     </Window.Resources>
 
-    <Grid Background="{DynamicResource CanvasBrush}">
+    <Grid Background="{DynamicResource CanvasBrush}" TextElement.Foreground="{DynamicResource TextBrush}">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto"/>
             <RowDefinition Height="Auto"/>

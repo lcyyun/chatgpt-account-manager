@@ -16,6 +16,7 @@ public sealed class ConnectionTestWindow : Window
     private ConnectionTestWindow(Window? owner, string model, ConnectionTestReport report)
     {
         Title = "模型自检";
+        if (Application.Current?.TryFindResource("AppWindowStyle") is Style windowStyle) Style = windowStyle;
         Width = 560;
         SizeToContent = SizeToContent.Height;
         MaxHeight = 640;

@@ -1,6 +1,7 @@
 ﻿<Window x:Class="GptPlusManager.Wpf.AccountEditorWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Style="{StaticResource AppWindowStyle}"
         Title="编辑账号" Width="560" SizeToContent="Height" ResizeMode="NoResize"
         WindowStartupLocation="CenterOwner" ShowInTaskbar="False">
     <Border Padding="24" Background="{DynamicResource CanvasBrush}">

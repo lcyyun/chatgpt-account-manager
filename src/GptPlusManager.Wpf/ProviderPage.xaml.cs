@@ -1153,6 +1153,7 @@ public partial class PreviewWindow : Window
     public PreviewWindow(string content, string configPath, Window? owner)
     {
         Title = "配置预览";
+        if (Application.Current?.TryFindResource("AppWindowStyle") is Style windowStyle) Style = windowStyle;
         Width = 760;
         Height = 640;
         WindowStartupLocation = WindowStartupLocation.CenterOwner;

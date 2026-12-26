@@ -44,7 +44,7 @@
             <StreamGeometry x:Key="IconMore">M6,10 A2,2 0 1 1 6,14 A2,2 0 1 1 6,10 M12,10 A2,2 0 1 1 12,14 A2,2 0 1 1 12,10 M18,10 A2,2 0 1 1 18,14 A2,2 0 1 1 18,10</StreamGeometry>
             <StreamGeometry x:Key="IconChevronDown">M6,9 L12,15 L18,9 L16.6,7.6 L12,12.2 L7.4,7.6 Z</StreamGeometry>
 
-            <Style TargetType="Window">
+            <Style x:Key="AppWindowStyle" TargetType="Window">
                 <Setter Property="Background" Value="{DynamicResource CanvasBrush}" />
                 <Setter Property="Foreground" Value="{DynamicResource TextBrush}" />
                 <Setter Property="FontFamily" Value="Segoe UI, Microsoft YaHei UI" />
@@ -52,6 +52,7 @@
                 <Setter Property="TextOptions.TextFormattingMode" Value="Display" />
                 <Setter Property="TextOptions.TextRenderingMode" Value="ClearType" />
             </Style>
+            <Style TargetType="Window" BasedOn="{StaticResource AppWindowStyle}" />
             <Style TargetType="TextBlock">
                 <Setter Property="TextTrimming" Value="CharacterEllipsis" />
             </Style>

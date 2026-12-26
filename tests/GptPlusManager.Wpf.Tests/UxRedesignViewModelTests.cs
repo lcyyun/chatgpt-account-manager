@@ -212,29 +212,49 @@ public sealed class UxRedesignViewModelTests
                     rootList.UpdateLayout();
                 }
 
-                // 切换浅色主题验证主按钮前景保持 AccentTextBrush（纯白）且无绑定异常
-                var dicts = Application.Current!.Resources.MergedDictionaries;
+                // 验证深色主题下 MainWindow 与普通 TextBlock 正确继承 TextBrush（不再发黑）
+                var darkText = (System.Windows.Media.SolidColorBrush)Application.Current!.FindResource("TextBrush");
+                Assert.Equal(darkText.Color, ((System.Windows.Media.SolidColorBrush)window.Foreground).Color);
+                if (window.Content is FrameworkElement rootDark)
+                {
+                    Assert.Equal(darkText.Color, ((System.Windows.Media.SolidColorBrush)System.Windows.Documents.TextElement.GetForeground(rootDark)).Color);
+                    var darkStatusText = FindTextBlockByText(rootDark, "Codex：");
+                    Assert.NotNull(darkStatusText);
+                    Assert.Equal(darkText.Color, ((System.Windows.Media.SolidColorBrush)darkStatusText!.Foreground).Color);
+                }
+
+                // 验证深色主题下 PrimaryButton 及其嵌套 TextBlock 保持 AccentTextBrush（纯白）
+                AssertPrimaryButtonForeground();
+
+                // 切换浅色主题验证主按钮前景保持 AccentTextBrush（纯白）、窗口前景切换为浅色 TextBrush
+                var dicts = Application.Current.Resources.MergedDictionaries;
                 dicts.Clear();
                 dicts.Add(new ResourceDictionary
                 {
                     Source = new Uri("/ChatGptAccountManager;component/Themes/Light.xaml", UriKind.Relative)
                 });
-                var primaryBtn = new System.Windows.Controls.Button
-                {
-                    Style = (Style)Application.Current.FindResource("PrimaryButton"),
-                    Content = new System.Windows.Controls.TextBlock { Text = "添加账号" }
-                };
-                primaryBtn.ApplyTemplate();
-                primaryBtn.Measure(new Size(140, 40));
-                var fg = primaryBtn.Foreground as System.Windows.Media.SolidColorBrush;
-                var accentText = Application.Current.FindResource("AccentTextBrush") as System.Windows.Media.SolidColorBrush;
-                Assert.NotNull(fg);
-                Assert.NotNull(accentText);
-                Assert.Equal(accentText!.Color, fg!.Color);
+                var lightText = (System.Windows.Media.SolidColorBrush)Application.Current.FindResource("TextBrush");
+                Assert.Equal(lightText.Color, ((System.Windows.Media.SolidColorBrush)window.Foreground).Color);
+                AssertPrimaryButtonForeground();
 
-                // 验证嵌套 TextBlock 没有被隐式样式覆盖成深色
-                var innerText = (System.Windows.Controls.TextBlock)primaryBtn.Content;
-                Assert.Equal(accentText.Color, ((System.Windows.Media.SolidColorBrush)innerText.Foreground).Color);
+                void AssertPrimaryButtonForeground()
+                {
+                    var primaryBtn = new System.Windows.Controls.Button
+                    {
+                        Style = (Style)Application.Current.FindResource("PrimaryButton"),
+                        Content = new System.Windows.Controls.TextBlock { Text = "添加账号" }
+                    };
+                    primaryBtn.ApplyTemplate();
+                    primaryBtn.Measure(new Size(140, 40));
+                    var fg = primaryBtn.Foreground as System.Windows.Media.SolidColorBrush;
+                    var accentText = Application.Current.FindResource("AccentTextBrush") as System.Windows.Media.SolidColorBrush;
+                    Assert.NotNull(fg);
+                    Assert.NotNull(accentText);
+                    Assert.Equal(accentText!.Color, fg!.Color);
+
+                    var innerText = (System.Windows.Controls.TextBlock)primaryBtn.Content;
+                    Assert.Equal(accentText.Color, ((System.Windows.Media.SolidColorBrush)innerText.Foreground).Color);
+                }
 
                 vm.IsCompactListView = false;
                 if (window.Content is FrameworkElement rootLightCard)
@@ -270,6 +290,19 @@ public sealed class UxRedesignViewModelTests
         thread.Join();
 
         Assert.Null(failure);
+    }
+
+    private static System.Windows.Controls.TextBlock? FindTextBlockByText(DependencyObject root, string prefix)
+    {
+        if (root is System.Windows.Controls.TextBlock tb && tb.Text.StartsWith(prefix, StringComparison.Ordinal))
+            return tb;
+        var count = System.Windows.Media.VisualTreeHelper.GetChildrenCount(root);
+        for (var i = 0; i < count; i++)
+        {
+            var found = FindTextBlockByText(System.Windows.Media.VisualTreeHelper.GetChild(root, i), prefix);
+            if (found is not null) return found;
+        }
+        return null;
     }
 
     private sealed class NoOpUiService : IUiService
